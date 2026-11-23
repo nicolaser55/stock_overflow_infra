@@ -6,6 +6,8 @@ Machine-side code of the Stock Overflow project:
   first release and revision, and SPY dividends (State Street, cross-checked against Yahoo Finance).
 - **`backup/`** backs up the quarantine and the research records to the NAS every night (restic over SFTP, encrypted, run as
   SYSTEM from a volume snapshot), and tests restores. See [`backup/README.md`](backup/README.md).
+- **`vm_status/`** sends this host's Windows Update facts to the Linux VM `so-vm` every 5 minutes (SSH as SYSTEM, a key that may
+  only run the VM's status receiver), for the judge's update guard there. See [`vm_status/README.md`](vm_status/README.md).
 
 The research itself lives in [`stock_overflow_workspace`](https://github.com/nicolaser55/stock_overflow_workspace). That
 workspace reads the files this repository writes and never imports its code. The interface is
