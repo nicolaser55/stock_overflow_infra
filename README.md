@@ -8,6 +8,8 @@ Machine-side code of the Stock Overflow project:
   SYSTEM from a volume snapshot), and tests restores. See [`backup/README.md`](backup/README.md).
 - **`vm_status/`** sends this host's Windows Update facts to the Linux VM `so-vm` every 5 minutes (SSH as SYSTEM, a key that may
   only run the VM's status receiver), for the judge's update guard there. See [`vm_status/README.md`](vm_status/README.md).
+- **`vm_host/`** starts and stops `so-vm` on this host (VirtualBox, as nico, never elevated; a stop waits for
+  `VMState="poweroff"` and never forces it). See [`vm_host/README.md`](vm_host/README.md).
 
 The research itself lives in [`stock_overflow_workspace`](https://github.com/nicolaser55/stock_overflow_workspace). That
 workspace reads the files this repository writes and never imports its code. The interface is
