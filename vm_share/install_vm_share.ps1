@@ -109,7 +109,7 @@ $NewShare = Get-SmbShare -Name $ShareName -ErrorAction SilentlyContinue
 Write-Host "`nPlan:"
 if ($OldShare) {
     Write-Host "  remove the share $OldShareName (path $($OldShare.Path); access: $((@(Get-SmbShareAccess -Name $OldShareName | ForEach-Object { "$($_.AccountName) $($_.AccessRight)" }) -join ', ')))"
-} else { Write-Host "  the share $OldShareName: not there" }
+} else { Write-Host "  the share ${OldShareName}: not there" }
 if ($OldSid) {
     Write-Host "  remove the account $OldAccount (SID $OldSid, written to $SidOut first); its own entries on $($OldEntryFolderList.Count) folder(s) of the quarantine removed"
 } else { Write-Host "  the account ${OldAccount}: not there" }
