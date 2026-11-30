@@ -16,7 +16,7 @@
       3. the old account (-OldAccount, default data_user): its SID written to -SidOut, its permission entries removed from
          the quarantine folder and every folder up to two levels below it, its profile (if any) and the account removed;
       4. the account -Account (default so_vmraw): created once with the password you type twice (hidden; generate it in
-         the password manager first, 16 characters or more), password never expires, member of no local group (so it may
+         the password manager first; any password that is not empty, a warning below 12 characters), password never expires, member of no local group (so it may
          log on over the network but not at the console: "Allow log on locally" covers Users and Administrators), hidden
          from the sign-in screen. An existing account keeps its password unless -ResetPassword;
       5. NTFS: read and execute for the account on store01_rawzone, inherited below it; no entry anywhere else in the
@@ -157,8 +157,8 @@ function Read-SoPassword {
         $P1 = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($B1)
         $P2 = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($B2)
         if ($P1 -cne $P2) { Stop-So "the two passwords differ; nothing changed for $Account" }
-        if ($P1.Length -lt 16) { Stop-So "the password is shorter than 16 characters; nothing changed for $Account" }
-        if ($P1 -ne $P1.Trim()) { Stop-So "the password starts or ends with a space; nothing changed for $Account" }
+        if ($P1.Length -eq 0) { Stop-So "no password given (Windows refuses network logons with an empty password); nothing changed for $Account" }
+        if ($P1.Length -lt 12) { Write-Host "      note: the password has $($P1.Length) characters; 12 or more is safer (accepted)" }
     } finally {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($B1)
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($B2)
