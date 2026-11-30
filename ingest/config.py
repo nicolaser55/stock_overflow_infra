@@ -15,7 +15,8 @@ Target root (the complete data tree, i.e. the quarantine; NEVER the development 
     2. otherwise target_root in config/local.toml (git-ignored; template: config/local.example.toml);
     3. otherwise unset: every script stops at check_target_root_str() with a message. There is no built-in default, so no
        machine address or path is written in this repository.
-    On the desktop the root is the local quarantine folder; on the laptop it is the network share that points to it.
+    The root is the local quarantine folder on the desktop (the laptop ingest and its share were retired; so-vm only reads
+    the raw zone, through the read-only share of vm_share/).
     The ingest never reads or sets the research workspace's variables (SO_DATA_PATH, SO_QUARANTINE_PATH, SO_HOLDOUT_PATH).
 
 Folder names (the interface with stock_overflow_workspace, docs/DATA_CONTRACT.md):
@@ -160,7 +161,7 @@ def get_target_root_problem_str(root_path_str_in=None):
                 "It must be the complete data tree (the quarantine), never the development view.")
     # THE ROOT MUST EXIST AND HOLD THE RAW ZONE
     if not os.path.isdir(root_str + "store01_rawzone"):
-        return f"The target root {root_str} has no store01_rawzone/ folder (is the share reachable, is the path right?)."
+        return f"The target root {root_str} has no store01_rawzone/ folder (is the path right?)."
     # THE ROOT MUST NOT BE A DEVELOPMENT VIEW
     marker_str_list = [name_str for name_str in VIEW_MARKER_FILE_NAME_LIST if os.path.exists(root_str + name_str)]
     if marker_str_list:

@@ -11,7 +11,7 @@ Where is my VIX / VIX3M data, how much is there, what is missing? (read-only: no
 
 Prints: the folders in use, a table per index / bar size (files, rows, MB, dates, first and last date) for raw, staging and staging/merged, other
 folders of the raw zone that may hold index data (for example under an older folder name), the sessions still missing, and the requests the download
-log says IBKR could not answer. Reading the 1-minute year files over the network share can take a minute.
+log says IBKR could not answer. Reading the 1-minute year files can take a minute.
 """
 
 # FUNCTION: MAIN

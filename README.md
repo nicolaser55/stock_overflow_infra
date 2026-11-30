@@ -10,6 +10,9 @@ Machine-side code of the Stock Overflow project:
   only run the VM's status receiver), for the judge's update guard there. See [`vm_status/README.md`](vm_status/README.md).
 - **`vm_host/`** starts and stops `so-vm` on this host (VirtualBox, as nico, never elevated; a stop waits for
   `VMState="poweroff"` and never forces it). See [`vm_host/README.md`](vm_host/README.md).
+- **`vm_share/`** shares the quarantine's raw zone read-only with `so-vm` (share `so_raw`, account `so_vmraw`, encryption
+  required), which mounts it only while the development view is refreshed or a holdout evaluation runs. It also removed the
+  old whole-quarantine share of the retired laptop ingest. See [`vm_share/README.md`](vm_share/README.md).
 
 The research itself lives in [`stock_overflow_workspace`](https://github.com/nicolaser55/stock_overflow_workspace). That
 workspace reads the files this repository writes and never imports its code. The interface is
@@ -92,7 +95,7 @@ ibapi layout), the repository guard, and gitleaks. It never runs the real ibapi:
 ```
 ingest/              the package (see ingest/__init__.py)
 scripts/ingest/      command-line tools (dry run by default for every tool that changes raw files)
-scripts/machine/     machine helpers run by hand: access rights (administrator PowerShell), FRED key into Credential Manager, git hooks
+scripts/machine/     machine helpers run by hand: FRED key into Credential Manager, git hooks
 tests/               plain-assert suites, simulated IBKR server, temporary folders only
 docs/                data contract, runbook, what changed from the old ingest repository
 config/              local.example.toml (template); local.toml is machine-specific and git-ignored

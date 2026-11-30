@@ -53,8 +53,8 @@ changed since the raw file was downloaded, or a bad-tick correction was applied 
 - VIX status by folder: `python scripts\ingest\index_data_status.py`
 - **"Another run holds ... .lock".** Another run is writing the same folders, on this machine or the other one. Wait for it.
   If that run is gone (a crash, a closed window), re-run with `--break-lock`.
-- **"The target root ... is a development view" / "has no store01_rawzone".** `config/local.toml` points to the wrong folder,
-  or the share is not reachable. Nothing was written.
+- **"The target root ... is a development view" / "has no store01_rawzone".** `config/local.toml` points to the wrong folder.
+  Nothing was written.
 - **"An interrupted merge left ... journal(s)".** An organize, clean or daily index merge was stopped between moving its source
   files into the backup folder and writing its target (closed window, reboot). Raw may lack those rows, so every script refuses to
   run. Run `python scripts\ingest\restore_pending_merge.py` (dry run: counts), then with `--apply`, then the interrupted script
@@ -70,6 +70,12 @@ changed since the raw file was downloaded, or a bad-tick correction was applied 
   October 2026). It concerns bars from the last seconds, not history; the request goes on and the code does not treat it as an error.
 - Run manifests: `store01_rawzone\_ingest\runs\<run id>.json`, one per writing run. They record whether the run `finished`,
   `finished_with_problems`, `stopped` (a blocking check: nothing written) or `failed`, the git commit, the versions, and the counts.
+
+## The VM reads the raw zone (share `so_raw`)
+
+- so-vm mounts `store01_rawzone` read-only through the share `so_raw` while the development view is refreshed or a holdout
+  evaluation runs (`vm_share/README.md`). Its check refuses while an ingest lock or an interrupted-merge journal exists in
+  `_ingest/`, so finish (or restore) an ingest run before a refresh on the VM. Nothing here changes for the ingest itself.
 
 ## Backup (NAS)
 
