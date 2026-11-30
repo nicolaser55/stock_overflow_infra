@@ -169,7 +169,7 @@ function Read-SoPassword {
 if (-not $NewUser) {
     $Secure = Read-SoPassword
     New-LocalUser -Name $Account -Password $Secure -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires `
-        -Description 'Stock Overflow: so-vm reads the raw zone (share so_raw, read-only)' | Out-Null
+        -Description 'so-vm reads the raw zone (share so_raw)' | Out-Null
     $Secure = $null
     Write-Ok "account $Qualified created"
 } elseif ($ResetPassword) {
