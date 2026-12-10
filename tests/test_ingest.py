@@ -158,6 +158,28 @@ def test_version_gate():
     assert FakeIbkrApp.require_min_ibapi_bool is False and ibkr_client.IbkrApp.require_min_ibapi_bool is True
     passed("ibapi version gate: an old or unreadable ibapi is refused before any connection")
 
+# FUNCTION: TEST A GATEWAY THAT ACCEPTS THE SOCKET BUT NEVER ANSWERS (THE REAL ibapi connect() WAITS WITHOUT LIMIT)
+def test_silent_gateway():
+    import time
+    import socket
+    from ingest import ibkr_client
+    class RealSocketApp(ibkr_client.IbkrApp):
+        require_min_ibapi_bool = False
+    # LISTEN AND STAY SILENT
+    with socket.socket() as server_socket:
+        server_socket.bind(("127.0.0.1", 0))
+        server_socket.listen()
+        app = RealSocketApp(alert_in=False)
+        start_float = time.time()
+        assert app.connect_app(port_int_in=server_socket.getsockname()[1], timeout_seconds_in=1) is False
+        assert time.time() - start_float < 10 and not app.isConnected()
+        app.api_thread.join(timeout=10)
+        assert not app.api_thread.is_alive(), "the API thread did not end"
+    # NOBODY LISTENS ON THE PORT: REFUSED, AS BEFORE
+    app = RealSocketApp(alert_in=False)
+    assert app.connect_app(port_int_in=1, timeout_seconds_in=1) is False and not app.isConnected()
+    passed("a Gateway that never answers, or is not running, ends the connection attempt instead of hanging")
+
 """
 2. Sessions
 """
@@ -538,6 +560,7 @@ if __name__ == "__main__":
         test_bar_parsing()
         test_request_lifecycle()
         test_version_gate()
+        test_silent_gateway()
         test_sessions()
         test_download_behaviours()
         test_download_pacing()

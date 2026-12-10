@@ -322,10 +322,20 @@ class IbkrApp(EWrapper, EClient):
         self.connected_event.clear()
         # DISPLAY INFORMATION
         print(f"⏳ Connecting to IBKR at {host_str_in}:{port_int_in} (client id {client_id_int_in}) ...") if self.alert_bool else None
-        # OPEN THE SOCKET
-        self.connect(host_str_in, port_int_in, client_id_int_in)
+        # OPEN THE SOCKET IN THE API THREAD: ibapi's connect() WAITS WITHOUT LIMIT FOR THE SERVER'S FIRST ANSWER, SO A GATEWAY THAT ACCEPTS THE
+        # SOCKET BUT SAYS NOTHING (FROZEN, OR WAITING AT A DIALOG) WOULD HANG THE RUN FOR EVER WITH ITS LOCK HELD
+        def open_and_run():
+            try:
+                self.connect(host_str_in, port_int_in, client_id_int_in)
+                self.run()
+            except Exception as error:
+                # ONLY BEFORE THE HANDSHAKE (E.G. THE SOCKET CLOSED BELOW WHILE connect() STILL WAITED): connect_app REPORTS IT
+                if self.connected_event.is_set():
+                    raise
+                connect_error_list.append(type(error).__name__)
+        connect_error_list = []
         # START THE API THREAD
-        self.api_thread = threading.Thread(target=self.run, name=f"ibkr_api_{client_id_int_in}", daemon=True)
+        self.api_thread = threading.Thread(target=open_and_run, name=f"ibkr_api_{client_id_int_in}", daemon=True)
         self.api_thread.start()
         # WAIT FOR THE HANDSHAKE
         connected_bool = self.connected_event.wait(timeout=timeout_seconds_in)
@@ -333,9 +343,13 @@ class IbkrApp(EWrapper, EClient):
         if not connected_bool:
             # DISPLAY INFORMATION
             print(f"❌ No handshake from IBKR after {timeout_seconds_in} s. Is IB Gateway / TWS running with the API enabled "
-                  f"on port {port_int_in}, and is client id {client_id_int_in} free?") if self.alert_bool else None
-            # CLOSE THE SOCKET
-            self.disconnect()
+                  f"on port {port_int_in}, and is client id {client_id_int_in} free?"
+                  + (f" ({connect_error_list[0]})" if connect_error_list else "")) if self.alert_bool else None
+            # CLOSE THE SOCKET (ibapi MAY STILL BE INSIDE connect(): AN ERROR WHILE CLOSING CHANGES NOTHING, THE RUN STOPS HERE)
+            try:
+                self.disconnect()
+            except Exception as error:
+                print(f"⚠️ Closing the IBKR socket: {type(error).__name__}") if self.alert_bool else None
             # RETURN FALSE
             return False
         # DISPLAY INFORMATION

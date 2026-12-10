@@ -52,12 +52,14 @@ changed since the raw file was downloaded, or a bad-tick correction was applied 
 - SPY issues (missing sessions and minutes, duplicates, bars on non-session dates): `python scripts\ingest\find_ohlcv_data_issues.py`
 - VIX status by folder: `python scripts\ingest\index_data_status.py`
 - **"Another run holds ... .lock".** Another run is writing the same folders, on this machine or the other one. Wait for it.
-  If that run is gone (a crash, a closed window), re-run with `--break-lock`.
+  If that run is gone (a crash, a closed window), re-run with `--break-lock`. A lock left by a **download** on this machine clears
+  itself at the next run of that source, once its process is gone (the manifest then says `abandoned`). Merge, tidy, rebuild and dividend
+  runs never do: look first.
 - **"The target root ... is a development view" / "has no store01_rawzone".** `config/local.toml` points to the wrong folder.
   Nothing was written.
 - **"An interrupted merge left ... journal(s)".** An organize, clean or daily index merge was stopped between moving its source
-  files into the backup folder and writing its target (closed window, reboot). Raw may lack those rows, so every script refuses to
-  run. Run `python scripts\ingest\restore_pending_merge.py` (dry run: counts), then with `--apply`, then the interrupted script
+  files into the backup folder and writing its target (closed window, reboot). Raw may lack those rows, so every script that uses bars
+  refuses to run (FRED goes on). Run `python scripts\ingest\restore_pending_merge.py` (dry run: counts), then with `--apply`, then the interrupted script
   again (dry run first). A journal it refuses (files missing or in both places) needs a look by hand: it lists paths only.
 - **"The folder ... is outside ...store01_rawzone/".** A `--raw`, `--staging`, `--source` or `--target` folder is not inside the
   quarantine's raw zone (or is inside a development view). Nothing was read or written.

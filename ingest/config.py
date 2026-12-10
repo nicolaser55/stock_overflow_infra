@@ -1,6 +1,7 @@
 import os
 import re
 import glob
+import json
 import datetime
 import tomllib
 
@@ -101,6 +102,9 @@ LOCK_PATH_STR = f"{INGEST_RECORD_PATH_STR}locks/"
 # DEFINE THE FOLDER OF THE JOURNALS OF MERGES IN PROGRESS (ingest.raw_files): A JOURNAL LEFT BEHIND MEANS A MERGE WAS INTERRUPTED,
 # AND EVERY SCRIPT REFUSES TO RUN UNTIL scripts/ingest/restore_pending_merge.py HAS PUT THE FILES BACK
 PENDING_PATH_STR = f"{INGEST_RECORD_PATH_STR}pending/"
+# DEFINE THE SCRIPTS WHOSE LEFTOVER LOCK MAY CLEAR ITSELF WHEN THEIR PROCESS IS GONE (ingest.records.SourceLock.get_stale_bool): DOWNLOADS
+# ONLY, WHICH WRITE STAGING FILES OR REPLACE ONE FILE ATOMICALLY. NEVER ADD A TOOL THAT MOVES OR REBUILDS RAW FILES
+SELF_CLEARING_SCRIPT_STR_LIST = ["download_fred_series", "download_ibkr_ohlcv", "download_ibkr_index"]
 
 # DEFINE THE DEFAULT PRINT CUT-OFF AND THE CUT-OFF USED WHEN THE SETTING IS NOT USABLE (NO DATE IS EVER SHOWN THEN)
 PRINT_DATES_BEFORE_DEFAULT_STR = "2025-01-01"
@@ -185,12 +189,40 @@ def get_pending_journal_list(pending_path_str_in=None):
     # LIST THE JSON FILES OF THE FOLDER
     return sorted(glob.glob(f"{pending_path_str_in or PENDING_PATH_STR}*.json"))
 
+# FUNCTION: LIST THE JOURNALS THAT STOP A SCRIPT
+def get_blocking_journal_list(lock_name_list_in=None, pending_path_str_in=None):
+    """
+    Args:
+        lock_name_list_in (list[str] | None): Locks of the sources the script reads or writes; None = every journal stops it
+        pending_path_str_in (str | None): Journal folder (default: PENDING_PATH_STR)
+
+    Returns:
+        list[str]: Journals of those sources, plus every journal that cannot be read (fail closed)
+    """
+    journal_str_list = get_pending_journal_list(pending_path_str_in)
+    # EVERY JOURNAL STOPS A SCRIPT THAT DOES NOT NAME ITS SOURCES
+    if lock_name_list_in is None:
+        return journal_str_list
+    # OTHERWISE KEEP THE JOURNALS WHOSE TARGET BELONGS TO ONE OF THE SCRIPT'S SOURCES, AND THE UNREADABLE ONES
+    blocking_str_list = []
+    for journal_str in journal_str_list:
+        try:
+            with open(journal_str, encoding="utf-8") as file:
+                lock_name_str = get_lock_name_str(json.load(file)["target_path_str"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            lock_name_str = None
+        if lock_name_str is None or lock_name_str in lock_name_list_in:
+            blocking_str_list.append(journal_str)
+    return blocking_str_list
+
 # FUNCTION: STOP A SCRIPT WHEN THE TARGET ROOT OR THE SETTINGS ARE NOT USABLE
-def check_target_root_str(skip_bool_in=False, allow_pending_bool_in=False):
+def check_target_root_str(skip_bool_in=False, allow_pending_bool_in=False, lock_name_list_in=None):
     """
     Args:
         skip_bool_in (bool): Skip the check (tests on temporary folders only)
         allow_pending_bool_in (bool): Do not stop on journals of interrupted merges (only the script that restores them)
+        lock_name_list_in (list[str] | None): Stop only on journals of these sources (a source that shares no file with the bars, e.g.
+            FRED, must not stop because a bar merge was interrupted); None = on every journal
 
     Returns:
         str: The target root
@@ -204,8 +236,8 @@ def check_target_root_str(skip_bool_in=False, allow_pending_bool_in=False):
     # CHECK THE ROOT, THEN THE PRINT CUT-OFF
     problem_str = get_target_root_problem_str() or PRINT_DATES_BEFORE_PROBLEM_STR
     # A MERGE INTERRUPTED BETWEEN MOVING ITS SOURCES AND WRITING ITS TARGET MUST BE RESTORED FIRST (RAW MAY LACK THOSE DAYS)
-    if not problem_str and not allow_pending_bool_in and get_pending_journal_list():
-        problem_str = (f"An interrupted merge left {len(get_pending_journal_list())} journal(s) in {PENDING_PATH_STR}: the raw folder may lack the rows "
+    if not problem_str and not allow_pending_bool_in and get_blocking_journal_list(lock_name_list_in):
+        problem_str = (f"An interrupted merge left {len(get_blocking_journal_list(lock_name_list_in))} journal(s) in {PENDING_PATH_STR}: the raw folder may lack the rows "
                        "it was moving. Run scripts/ingest/restore_pending_merge.py (dry run, then --apply) before anything else.")
     # STOP WITH THE MESSAGE
     if problem_str:

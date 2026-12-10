@@ -20,7 +20,8 @@ Every script refuses a target root that:
 
 Every folder given on the command line (`--raw`, `--staging`, `--source`, `--target`) must lie inside `<target root>/store01_rawzone/`,
 with no `VIEW.json` or `view_manifest.json` in it or above it, and not inside `SO_DATA_PATH`. Every script also refuses to run
-while a journal of an interrupted merge step is pending in `_ingest/pending/`, or while `print_dates_before` is not usable (below).
+while a journal of an interrupted merge step is pending in `_ingest/pending/` (the FRED download: only a journal it cannot read, as no
+merge step touches its files), or while `print_dates_before` is not usable (below).
 
 ```
 <target root>/store01_rawzone/

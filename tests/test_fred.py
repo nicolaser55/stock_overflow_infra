@@ -279,6 +279,75 @@ def test_run_start_failure():
     assert result.returncode == 0 and result.stdout.decode("utf-8").strip() == "ℹ️ ✅ ❌", result
     passed("run start failure releases the lock and records failed; --break-lock marks the old run abandoned; UTF-8 output through a cp1252 pipe")
 
+# TEST: A LOCK LEFT BY A DOWNLOAD WHOSE PROCESS IS GONE CLEARS ITSELF; EVERY DOUBTFUL CASE KEEPS THE LOCK
+def test_stale_lock():
+    import socket
+    import datetime
+    from ingest.records import ScriptRun, get_process_state_tuple
+    # THE PROCESS CHECK: THIS PROCESS IS ALIVE, A CHILD THAT HAS ENDED IS GONE, NONSENSE IS UNKNOWN
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()
+    gone_pid_int = child.pid
+    del child
+    assert get_process_state_tuple(os.getpid())[0] == "alive" and get_process_state_tuple(gone_pid_int)[0] == "gone"
+    assert [get_process_state_tuple(value)[0] for value in (0, -1, None, "12", True)] == ["unknown"] * 5
+    now_str = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    def leave_lock(script_str="download_fred_series", pid=gone_pid_int, host_str=socket.gethostname(), started_str=now_str, status_str="running"):
+        record_path_str = tempfile.mkdtemp(prefix="so_stale_").replace("\\", "/") + "/"
+        os.makedirs(f"{record_path_str}locks"), os.makedirs(f"{record_path_str}runs")
+        json.dump({"run_id_str": "OLDRUN", "status_str": status_str, "script_str": script_str}, open(f"{record_path_str}runs/OLDRUN.json", "w", encoding="utf-8"))
+        json.dump({"run_id_str": "OLDRUN", "host_str": host_str, "pid_int": pid, "started_utc": started_str}, open(f"{record_path_str}locks/fred_dtb3.lock", "w", encoding="utf-8"))
+        return record_path_str
+    def get_taken_bool(record_path_str):
+        try:
+            with ScriptRun("download_fred_series", {}, "fred_dtb3", record_path_str_in=record_path_str):
+                return True
+        except SystemExit:
+            return False
+    # THE HOLDER IS GONE: THE RUN GOES ON, THE OLD RUN IS MARKED abandoned, THE LOCK IS RELEASED AT THE END
+    record_path_str = leave_lock()
+    assert get_taken_bool(record_path_str) and os.listdir(f"{record_path_str}locks") == []
+    assert json.load(open(f"{record_path_str}runs/OLDRUN.json", encoding="utf-8"))["status_str"] == "abandoned"
+    # KEPT: A LIVE HOLDER, ANOTHER MACHINE, A TOOL THAT CHANGES RAW FILES, A RUN THAT DID NOT DIE RUNNING, AN UNREADABLE LOCK, NO MANIFEST
+    for setting_dict in [{"pid": os.getpid()}, {"host_str": "another-machine"}, {"script_str": "rebuild_ohlcv_data"}, {"status_str": "failed"}, {"pid": None}, {"started_str": "?"}]:
+        record_path_str = leave_lock(**setting_dict)
+        assert not get_taken_bool(record_path_str) and os.listdir(f"{record_path_str}locks") == ["fred_dtb3.lock"], setting_dict
+    record_path_str = leave_lock()
+    open(f"{record_path_str}locks/fred_dtb3.lock", "w").close()
+    assert not get_taken_bool(record_path_str)
+    record_path_str = leave_lock()
+    os.remove(f"{record_path_str}runs/OLDRUN.json")
+    assert not get_taken_bool(record_path_str)
+    # WINDOWS ONLY: THE PROCESS ID NOW BELONGS TO A PROCESS STARTED LONG AFTER THE LOCK WAS TAKEN
+    if sys.platform == "win32":
+        start_utc = get_process_state_tuple(os.getpid())[1]
+        assert abs((datetime.datetime.now(datetime.timezone.utc) - start_utc).total_seconds()) < 3600
+        assert get_taken_bool(leave_lock(pid=os.getpid(), started_str="2020-01-01T00:00:00+00:00"))
+    passed("a dead download's lock clears itself; a live, foreign, raw-changing or unreadable holder keeps it")
+
+# TEST: AN INTERRUPTED BAR MERGE DOES NOT STOP FRED; THE MANIFEST OF A STOPPED RUN GIVES ITS REASON
+def test_isolation_and_reason():
+    root_str = tempfile.mkdtemp(prefix="so_fred_isolation_").replace("\\", "/") + "/"
+    pending_str = f"{root_str}store01_rawzone/_ingest/pending/"
+    os.makedirs(pending_str)
+    env_dict = {**os.environ, "SO_INGEST_TARGET_ROOT": root_str, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": REPO_PATH_STR,
+                "PYTHON_KEYRING_BACKEND": "keyring.backends.fail.Keyring"}
+    def run(script_str, *args):
+        return subprocess.run([sys.executable, f"{REPO_PATH_STR}/scripts/ingest/{script_str}", *args], env=env_dict, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # A JOURNAL OF A BAR MERGE: FRED RUNS (AND STOPS LATER, FOR WANT OF A KEY); A BAR TOOL REFUSES
+    json.dump({"target_path_str": f"{root_str}store01_rawzone/ibkr_vix_family/vix_daily/ohlcv_data_2005.csv"}, open(f"{pending_str}J1.json", "w", encoding="utf-8"))
+    result = run("download_fred_series.py", "--apply")
+    assert result.returncode == 1 and "No FRED API key" in result.stdout and "interrupted merge" not in result.stdout, result.stdout + result.stderr
+    manifest_list = [json.load(open(path_str, encoding="utf-8")) for path_str in glob.glob(f"{root_str}store01_rawzone/_ingest/runs/*.json")]
+    assert len(manifest_list) == 1 and manifest_list[0]["status_str"] == "failed" and "No FRED API key" in manifest_list[0]["error_str"], manifest_list
+    result = run("merge_staging_into_raw.py")
+    assert result.returncode == 1 and "interrupted merge" in result.stdout, result.stdout + result.stderr
+    # A JOURNAL THAT CANNOT BE READ STOPS FRED TOO
+    open(f"{pending_str}J2.json", "w").close()
+    result = run("download_fred_series.py")
+    assert result.returncode == 1 and "interrupted merge" in result.stdout, result.stdout + result.stderr
+    passed("an interrupted bar merge stops the bar tools, not FRED; an unreadable journal stops both; the manifest gives the reason of a stop")
+
 # RUN THE TESTS
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
@@ -290,4 +359,6 @@ if __name__ == "__main__":
     test_key_never_shown()
     test_script()
     test_run_start_failure()
+    test_stale_lock()
+    test_isolation_and_reason()
     print("\nAll FRED tests passed ✅")

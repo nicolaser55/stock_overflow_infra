@@ -36,7 +36,7 @@ def main():
                                                        check_close_bool_in=not args.skip_close_check)
         except dividends.DividendError as error:
             print(f"❌ SPY dividends: {error}")
-            raise SystemExit(1) from None
+            run.stop_with_reason(f"SPY dividends: {error}")
         run.summary_dict["spy_dividends"] = summary_dict
         # A BLOCKING CHECK WROTE NOTHING: THE MANIFEST SAYS SO
         if "stopped_str" in summary_dict:

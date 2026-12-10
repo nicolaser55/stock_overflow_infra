@@ -23,6 +23,9 @@ secrets/
 *.tmp
 # Data, logs and run records never go into git (they live in the quarantine tree)
 *.csv
+*.jsonl
+*.ndjson
+*.gz
 *.parquet
 *.pkl
 *.log

@@ -67,7 +67,7 @@ def main():
         # CONNECT
         app = IndexApp()
         if not app.connect_app(args.host, args.port, args.client_id):
-            raise SystemExit(1)
+            run.stop_with_reason("no connection to IB Gateway / TWS (not running, not signed in, or the API is off)")
         # DOWNLOAD, THEN ALWAYS DISCONNECT
         try:
             summary_pdf = download_index_task_pdf(app, task_dict_list, max_in_flight_int_in=args.max_in_flight, run_id_str_in=run.run_id_str)

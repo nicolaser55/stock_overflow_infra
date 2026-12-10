@@ -27,8 +27,8 @@ def main():
     parser.add_argument("--skip-root-check", action="store_true", help="bypass the target root check (tests on temporary folders only)")
     parser.add_argument("--break-lock", action="store_true", help="remove a lock left by a run that is gone (crash, closed window)")
     args = parser.parse_args()
-    # STOP UNLESS THE TARGET ROOT IS SET, EXISTS AND IS THE QUARANTINE
-    config.check_target_root_str(args.skip_root_check)
+    # STOP UNLESS THE TARGET ROOT IS SET, EXISTS AND IS THE QUARANTINE (AN INTERRUPTED BAR MERGE DOES NOT CONCERN THESE FILES)
+    config.check_target_root_str(args.skip_root_check, lock_name_list_in=[fred.FRED_SERIES_SPEC_DICT[series_str]["lock_str"] for series_str in args.series])
     # RUN EACH SERIES UNDER ITS OWN LOCK AND MANIFEST
     stopped_bool = False
     for series_str in args.series:
@@ -38,7 +38,7 @@ def main():
                 summary_dict = fred.run_fred_series_dict(series_str, args.apply, run.run_id_str)
             except fred.FredError as error:
                 print(f"❌ {series_str}: {error}")
-                raise SystemExit(1) from None
+                run.stop_with_reason(f"{series_str}: {error}")
             run.summary_dict[series_str] = summary_dict
             # A BLOCKING CHECK WROTE NOTHING: THE MANIFEST SAYS SO
             if "stopped_str" in summary_dict:

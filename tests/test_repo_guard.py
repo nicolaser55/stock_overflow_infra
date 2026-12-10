@@ -10,7 +10,7 @@ Repository Guard (this repository is public)
 Run from the repository root:   python tests/test_repo_guard.py   (also part of tests/run_all_tests.py and of CI)
 
 What is verified, on every file git tracks (or every file of the folder when git is not available):
-    1. No data: no CSV, Parquet, pickle, Excel or database files, no zip archives, nothing in a logs/ or probe_output/ folder.
+    1. No data: no CSV, JSON Lines (news), Parquet, pickle, Excel or database files, no archives or compressed files, nothing in a logs/ or probe_output/ folder.
     2. No notebook with outputs (a notebook may be committed only with every output cleared).
     3. No machine settings: config/local.toml is never tracked.
     4. No machine-specific text: no IPv4 address other than 127.0.0.1 / 0.0.0.0, no network share path (\\\\host\\share or
@@ -23,7 +23,8 @@ A finding prints the file and line, never the matched value.
 # DEFINE THE REPOSITORY ROOT
 ROOT_PATH_STR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # DEFINE THE FORBIDDEN FILE KINDS
-DATA_SUFFIX_TUPLE = (".csv", ".parquet", ".pkl", ".pickle", ".xlsx", ".xls", ".db", ".sqlite", ".feather", ".h5", ".zip", ".7z", ".log")
+DATA_SUFFIX_TUPLE = (".csv", ".parquet", ".pkl", ".pickle", ".xlsx", ".xls", ".db", ".sqlite", ".feather", ".h5", ".zip", ".7z", ".log",
+                     ".jsonl", ".ndjson", ".gz", ".bz2", ".xz", ".zst", ".tar")
 DATA_FOLDER_STR_LIST = ["logs/", "probe_output/", "landing/", "_ingest/"]
 # DEFINE THE FORBIDDEN TEXT (NAME -> PATTERN)
 TEXT_RULE_DICT = {
@@ -124,6 +125,8 @@ def test_rule_samples():
                                  ("user profile path", r"C:\Users\<you>\Desktop"), ("credential value", "api_key=***"),
                                  ("credential value", 'password = os.environ["X"]'), ("IBKR account id", "U123")]:
         assert not TEXT_RULE_DICT[rule_str].search(sample_str), (rule_str, sample_str)
+    # NEWS AND COMPRESSED FILES ARE DATA
+    assert all(name_str.endswith(DATA_SUFFIX_TUPLE) for name_str in ["news_20050103.jsonl", "page_000.json.gz", "a.csv"]) and not "a.json".endswith(DATA_SUFFIX_TUPLE)
     # ONLY THE EXACT FAKE VALUES ARE IGNORED
     assert not TEXT_RULE_DICT["IBKR account id"].search(FAKE_VALUE_RX.sub("<fake>", "accounts DU0000000,U0000000"))
     assert TEXT_RULE_DICT["IBKR account id"].search(FAKE_VALUE_RX.sub("<fake>", "accounts DU0000000,U1234567"))

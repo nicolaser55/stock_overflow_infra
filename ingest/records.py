@@ -2,13 +2,14 @@ import os
 import re
 import sys
 import json
+import ctypes
 import socket
 import hashlib
 import secrets
 import platform
 import subprocess
 import importlib.metadata
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 # IMPORT THE INGEST CONFIGURATION
 from ingest import config
 
@@ -23,7 +24,8 @@ Every script that writes (a download, a merge, an organize, a clean, a rebuild) 
       and a summary of the result (counts, never data values);
     - a lock file <root>/store01_rawzone/_ingest/locks/<lock name>.lock stops a second run (on this machine or the other one)
       from writing the same folders at the same time. A lock left by a crashed run is reported with its holder; remove it with
-      --break-lock once you know that run is gone.
+      --break-lock once you know that run is gone. One case clears itself: the holder was a download (config.SELF_CLEARING_SCRIPT_STR_LIST)
+      on this machine and its process is provably gone (SourceLock.get_stale_bool). Tools that change raw files never clear themselves.
 
 Nothing here prints or stores a credential: account data is never requested, and redact_str() masks any "api_key=..." style
 value before text is logged or written into a manifest.
@@ -126,6 +128,53 @@ def write_json_atomic(payload_dict_in, file_path_str_in):
         os.fsync(file.fileno())
     os.replace(temp_path_str, file_path_str_in)
 
+# FUNCTION: GET THE STATE OF A PROCESS OF THIS MACHINE
+def get_process_state_tuple(pid_int_in):
+    """
+    Args:
+        pid_int_in (int): Process id
+
+    Returns:
+        tuple: ("gone" | "alive" | "unknown", start time as an aware UTC datetime, or None when it cannot be read). Any doubt gives
+               "unknown", which no caller treats as gone.
+    """
+    # A PROCESS ID THAT CANNOT BE ONE (os.kill WITH 0 OR A NEGATIVE NUMBER WOULD ADDRESS A GROUP)
+    if not isinstance(pid_int_in, int) or isinstance(pid_int_in, bool) or pid_int_in <= 0:
+        return "unknown", None
+    # NOT WINDOWS (CI): SIGNAL 0 ONLY ASKS WHETHER THE PROCESS EXISTS. NEVER DO THIS ON WINDOWS, WHERE os.kill ENDS THE PROCESS
+    if sys.platform != "win32":
+        try:
+            os.kill(pid_int_in, 0)
+        except ProcessLookupError:
+            return "gone", None
+        except (OSError, OverflowError):
+            return "unknown", None
+        return "alive", None
+    # WINDOWS: OPEN THE PROCESS WITH THE SMALLEST RIGHT (PROCESS_QUERY_LIMITED_INFORMATION); ERROR 87 = NO SUCH PROCESS
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes, kernel.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
+    kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid_int_in)
+    if not handle:
+        return ("gone", None) if ctypes.get_last_error() == 87 else ("unknown", None)
+    try:
+        # AN ENDED PROCESS CAN STILL BE OPENED WHILE ANOTHER PROGRAM HOLDS IT; 259 = STILL ACTIVE
+        exit_code = wintypes.DWORD()
+        if not kernel.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+            return "unknown", None
+        if exit_code.value != 259:
+            return "gone", None
+        time_list = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *[ctypes.byref(file_time) for file_time in time_list]):
+            return "alive", None
+        tick_int = (time_list[0].dwHighDateTime << 32) | time_list[0].dwLowDateTime
+        return "alive", datetime(1601, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=tick_int // 10)
+    finally:
+        kernel.CloseHandle(handle)
+
 # CLASS: A LOCK HELD BY ANOTHER RUN
 class LockHeldError(RuntimeError):
     """
@@ -165,6 +214,11 @@ class SourceLock:
             print(f"⚠️ Removing the lock {self.file_path_str} (--break-lock); it was held by: {self.get_holder_str()}")
             self.mark_holder_abandoned()
             os.remove(self.file_path_str)
+        # REMOVE A LOCK LEFT BY A DOWNLOAD WHOSE PROCESS IS PROVABLY GONE (OTHERWISE ONE CRASH WOULD STOP EVERY LATER SCHEDULED RUN)
+        elif self.get_stale_bool():
+            print(f"⚠️ Removing the lock {self.file_path_str}: its run is gone ({self.get_holder_str()})")
+            self.mark_holder_abandoned()
+            os.remove(self.file_path_str)
         # CREATE THE LOCK FILE ONLY IF IT DOES NOT EXIST
         try:
             file_descriptor_int = os.open(self.file_path_str, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -176,6 +230,31 @@ class SourceLock:
             json.dump({"run_id_str": self.run_id_str, "host_str": socket.gethostname(), "pid_int": os.getpid(),
                        "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}, file)
         self.held_bool = True
+
+    # METHOD: DECIDE WHETHER AN EXISTING LOCK MAY BE REMOVED WITHOUT A PERSON
+    def get_stale_bool(self):
+        """
+        Returns:
+            bool: True only when all of these hold: the lock and its run's manifest are readable; the manifest still says "running";
+                  the script is one of config.SELF_CLEARING_SCRIPT_STR_LIST (downloads: they leave nothing half-written in raw);
+                  the lock was taken on this machine; and its process is gone, or the process id now belongs to a process started
+                  more than a minute after the lock was taken. Anything else keeps the lock (a person uses --break-lock).
+        """
+        # READ THE LOCK AND THE HOLDER'S MANIFEST (runs/ IS NEXT TO locks/)
+        try:
+            with open(self.file_path_str, encoding="utf-8") as file:
+                holder_dict = json.load(file)
+            with open(f"{os.path.dirname(os.path.dirname(self.file_path_str))}/runs/{holder_dict['run_id_str']}.json", encoding="utf-8") as file:
+                manifest_dict = json.load(file)
+            started_utc = datetime.fromisoformat(holder_dict["started_utc"])
+            script_ok_bool = manifest_dict["status_str"] == "running" and manifest_dict["script_str"] in config.SELF_CLEARING_SCRIPT_STR_LIST
+            if not script_ok_bool or holder_dict["host_str"] != socket.gethostname():
+                return False
+            state_str, process_start_utc = get_process_state_tuple(holder_dict["pid_int"])
+            return state_str == "gone" or (state_str == "alive" and process_start_utc is not None
+                                           and process_start_utc > started_utc + timedelta(seconds=60))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False
 
     # METHOD: MARK THE MANIFEST OF A BROKEN LOCK'S HOLDER AS ABANDONED (ONLY IF IT STILL SAYS "running")
     def mark_holder_abandoned(self):
@@ -252,6 +331,20 @@ class ScriptRun:
         # A BODY THAT ENDS WITHOUT AN ERROR MAY SET ANOTHER FINAL STATUS: "stopped" (A BLOCKING CHECK, NOTHING WRITTEN) OR
         # "finished_with_problems" (SOME SESSIONS OR FILES GAVE UP, FAILED OR ROLLED BACK)
         self.status_override_str = None
+        # THE REASON A SCRIPT GAVE WHEN IT STOPPED ITSELF (stop_with_reason), FOR THE MANIFEST
+        self.stop_reason_str = ""
+
+    # METHOD: STOP THE SCRIPT AND KEEP THE REASON IN THE MANIFEST
+    def stop_with_reason(self, reason_str_in):
+        """
+        Args:
+            reason_str_in (str): Why the run stops (printed by the caller; written into the manifest, secrets masked)
+
+        Raises:
+            SystemExit: Code 1. Without the reason the manifest of an unattended run would only say "SystemExit: 1"
+        """
+        self.stop_reason_str = str(reason_str_in)
+        raise SystemExit(1)
 
     # METHOD: BUILD THE MANIFEST
     def get_manifest_dict(self, status_str_in, error_str_in=""):
@@ -310,7 +403,7 @@ class ScriptRun:
         if self.record_bool:
             try:
                 status_str = (self.status_override_str or "finished") if exc_type is None else "failed"
-                error_str = "" if exc_type is None else f"{exc_type.__name__}: {exc_value}"
+                error_str = "" if exc_type is None else (self.stop_reason_str or f"{exc_type.__name__}: {exc_value}")
                 write_json_atomic(self.get_manifest_dict(status_str, error_str), self.manifest_path_str)
             finally:
                 if self.lock:

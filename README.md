@@ -26,7 +26,7 @@ credentials. `tests/test_repo_guard.py` and CI check this on every push. See [`S
 - **It writes only to the quarantine**, never to the development view. Every script checks the target root first, and every folder
   given on the command line (`--raw`, `--staging`, `--source`, `--target`) must lie inside the quarantine's `store01_rawzone/`.
 - **An interrupted roll-up is never silent.** A merge step keeps a journal until its target is verified. If the process dies in
-  between, every script refuses to run until `scripts\ingest\restore_pending_merge.py` has put the files back.
+  between, every script except the FRED download refuses to run until `scripts\ingest\restore_pending_merge.py` has put the files back.
 - **Downloads go to staging.** A separate merge adds checked files to the raw folders. The merge is a dry run unless `--apply`
   is given, and it never replaces a date that is already in raw.
 - **Every writing run leaves a record**: a manifest in `store01_rawzone/_ingest/runs/`, plus the run id and a SHA-256 in every

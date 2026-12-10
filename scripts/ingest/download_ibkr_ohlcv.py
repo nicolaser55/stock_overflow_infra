@@ -69,7 +69,7 @@ def main():
         # CONNECT
         app = IbkrApp()
         if not app.connect_app(args.host, args.port, args.client_id):
-            raise SystemExit(1)
+            run.stop_with_reason("no connection to IB Gateway / TWS (not running, not signed in, or the API is off)")
         # DOWNLOAD, THEN ALWAYS DISCONNECT
         try:
             summary_pdf = download_session_pdf(app, session_pdf, staging_path_str_in=staging_path_str,
