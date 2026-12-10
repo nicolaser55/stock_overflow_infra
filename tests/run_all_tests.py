@@ -18,12 +18,15 @@ folder before ingest is imported, and this runner also sets it to an empty tempo
     tests/test_fred.py             FRED / ALFRED vintages (DTB3): paging, first-release and revision rows, clocks, checks, append-only publish
     tests/test_dividends.py        SPY dividends: State Street workbook, Yahoo cross-check, resolutions, checks, append-only publish, revisions
     tests/test_news.py             IBKR news probe: counts only, no headline, error text or recent year printed
+    tests/test_news_collector.py   IBKR news collector: paging, backfill, add-only merge, revisions, bodies, stopped runs, counts only
+    tests/test_scheduled.py        scheduled wrapper: installed copy, time limit, alerts and reminders, silence, backup status
 
 Output is forced to UTF-8 (the suites print emoji; a Windows console or pipe in cp1252 would otherwise crash the print).
 """
 
 # DEFINE THE SUITES
-SUITE_LIST = ["test_repo_guard.py", "test_ingest.py", "test_index_pipeline.py", "test_fred.py", "test_dividends.py", "test_news.py"]
+SUITE_LIST = ["test_repo_guard.py", "test_ingest.py", "test_index_pipeline.py", "test_fred.py", "test_dividends.py", "test_news.py",
+              "test_news_collector.py", "test_scheduled.py"]
 # DEFINE THE TESTS FOLDER
 TESTS_PATH_STR = os.path.dirname(os.path.abspath(__file__))
 

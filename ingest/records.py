@@ -85,8 +85,16 @@ def get_git_state_dict(repo_path_str_in=config.REPO_ROOT_PATH_STR):
         repo_path_str_in (str): Repository root
 
     Returns:
-        dict: commit_str ("" when git is not available) and dirty_bool (uncommitted changes in tracked or untracked files)
+        dict: commit_str ("" when git is not available) and dirty_bool (uncommitted changes in tracked or untracked files). In the
+              scheduled tasks' installed copy (no .git; INSTALLED.json written by scheduled/install_scheduled.ps1): the commit it was made
+              from, dirty_bool False and installed_bool True (ingest.scheduled checks the copy's file hashes before every run)
     """
+    # AN INSTALLED COPY: ITS RECORD
+    try:
+        with open(f"{repo_path_str_in}INSTALLED.json", encoding="utf-8") as file:
+            return {"commit_str": str(json.load(file)["commit_str"]), "dirty_bool": False, "installed_bool": True}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     # ASK GIT (A MISSING GIT OR A FOLDER THAT IS NOT A CLONE GIVES AN EMPTY COMMIT)
     try:
         commit_str = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_path_str_in, capture_output=True, text=True, timeout=20).stdout.strip()

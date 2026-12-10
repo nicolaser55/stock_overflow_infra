@@ -1,5 +1,7 @@
 # Machine settings (folders, addresses): never committed
 config/local.toml
+# Record of a scheduled tasks' installed copy (written there, never in a clone)
+INSTALLED.json
 # Virtual environments
 venv*/
 .venv/

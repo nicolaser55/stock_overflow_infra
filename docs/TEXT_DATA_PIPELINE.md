@@ -1,6 +1,7 @@
 # Text data pipeline: design and starting brief
 
-*Status: **design; the probe (section 5, item 1) is built, the collector is not** (written 2026-12-08 by Claude, audit chat C12 of `stock_overflow_workspace`, at infra
+*Status: **phase 0 built: the probe (section 5, item 1) and the collector (item 2, `scripts/ingest/download_ibkr_news.py`, hourly through
+`scheduled/`); storage as built is `docs/DATA_CONTRACT.md` version 4, which supersedes the proposal below** (written 2026-12-08 by Claude, audit chat C12 of `stock_overflow_workspace`, at infra
 `main` `4a1817c` and workspace `main` `c5eb017`). This file is the whole brief for the chat that starts the work: it says
 what to build, in which order, what must never happen, and what is still Nicolas's to decide. Labels: **verified** = checked
 in code or in the vendor's documentation on 2026-12-08; **decided** = Nicolas's decision; **proposed** = this design, not yet
@@ -103,7 +104,11 @@ T1-T9) and its existing rules. The new chat reads that document first.
    printed output carries no headline text and no recent date, the repository guard passes.
 5. **`docs/DATA_CONTRACT.md` version 3**: the news folder below, in the same change, with `tests/contract_reader.py`.
 
-### Proposed storage (contract version 3)
+### Proposed storage (superseded: as built, contract **version 4**, `docs/DATA_CONTRACT.md`)
+
+Built differently in two ways (2026-12-11): headlines and bodies are in separate files (`ibkr_news/headlines/`, `ibkr_news/bodies/`), so the
+bodies of the backfill can arrive over several runs without editing a stored row; and the field names follow the contract. Decided for
+phase 0: BRFG only (through its broadtape contract), headlines and bodies, hourly scheduled pulls, a one-time backfill.
 
 ```
 <target root>/store01_rawzone/

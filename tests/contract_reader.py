@@ -33,3 +33,28 @@ def read_raw_folder_like_research_pdf(raw_path_str_in):
     raw_pdf["date"] = raw_pdf["timestamp"].dt.date
     # RETURN THE FRAME
     return raw_pdf
+
+# FUNCTION: READ A NEWS FOLDER THE WAY THE RESEARCH WILL (CONTRACT VERSION 4; THE RESEARCH DOES NOT READ NEWS YET)
+def read_news_folder_like_research_pdf(folder_path_str_in):
+    """
+    The reference reader for ibkr_news/headlines/ and ibkr_news/bodies/ (docs/DATA_CONTRACT.md, version 4):
+
+        - every *.jsonl file directly in the folder (no sub-folders), each line one JSON object, UTF-8;
+        - every value is text as stored (no type conversion): timestamps stay "YYYY-MM-DD HH:MM:SS-05:00" text, article ids stay text.
+
+    Args:
+        folder_path_str_in (str): Folder ending with "/"
+
+    Returns:
+        pd.DataFrame: Every row of every file, in file then line order
+    """
+    import json
+    # COLLECT THE FILES DIRECTLY IN THE FOLDER
+    file_path_list = sorted(f"{folder_path_str_in}{entry.name}" for entry in os.scandir(folder_path_str_in) if entry.is_file() and entry.name.endswith(".jsonl"))
+    # READ EVERY LINE
+    row_list = []
+    for file_path_str in file_path_list:
+        with open(file_path_str, encoding="utf-8") as file:
+            row_list += [json.loads(line_str) for line_str in file if line_str.strip()]
+    # RETURN THE FRAME (TEXT KEPT AS TEXT)
+    return pd.DataFrame(row_list, dtype=object)

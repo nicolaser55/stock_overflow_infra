@@ -1,6 +1,8 @@
 # Data contract: what this repository writes for `stock_overflow_workspace`
 
-**Contract version 3 (2026-12-11): version 2 plus the 10-year Treasury yield (DGS10), which the research does not read yet (it must be
+**Contract version 4 (2026-12-11): version 3 plus IBKR news (Briefing.com BRFG headlines and article bodies, `ibkr_news/`), which the
+research does not read yet (it must be registered there first, text rules T1-T9). Nothing of version 3 changed for a reader.
+Version 3 (2026-12-11): version 2 plus the 10-year Treasury yield (DGS10), which the research does not read yet (it must be
 registered there first). Nothing of version 2 changed for a reader. Version 2 (2026-11-08): version 1 plus the 3-month T-bill rate (DTB3)
 and SPY dividends. The research reads version 2
 (`so/core/external_data.py` in `stock_overflow_workspace`, from D3; checked at workspace commit `c5012d6`).** The research workspace reads files only and never imports this repository. This document
@@ -36,6 +38,9 @@ merge step touches its files), or while `print_dates_before` is not usable (belo
 ├── fred_dtb3/dtb3.csv                    3-month T-bill rate, every first release and revision (version 2)
 ├── fred_dgs10/dgs10.csv                  10-year Treasury yield, the same layout as DTB3 (version 3)
 ├── spy_dividends/spy_dividends.csv      SPY distributions from 2005, first release and revisions (version 2)
+├── ibkr_news/headlines/news_headlines_YYYYMMDD.jsonl   IBKR news headlines, one file per New York date of first_seen_ts (version 4)
+├── ibkr_news/bodies/news_bodies_YYYYMMDD.jsonl         their article bodies, one file per New York date of body_first_seen_ts (version 4)
+├── ibkr_news_staging/                   news pulls not yet merged, merged/ (every pull as received), body_failures.json
 └── _ingest/                             ingest records: runs/<run id>.json (manifests), locks/<name>.lock, pending/ (journals of merge steps in progress),
                                          downloads/<source>/<run id>/ (responses as downloaded),
                                          resolutions/ (Nicolas's decisions on source disagreements)
@@ -163,3 +168,69 @@ discount rate. **Not registered in the research yet:** no experiment reads it.
 - **Reported:** Yahoo ex-dates from 2005 that State Street does not list; sessions with no raw close.
 - **Accounting (research, R4b):** credited on the ex-date to the shares held at the previous close.
 
+
+## `ibkr_news/`: IBKR news, Briefing.com general market columns (BRFG), headlines and bodies (version 4)
+
+**Not registered in the research yet:** no experiment reads it. The text rules (T1-T9, project document
+`claude/DECISIONS_2026-12-08_r1_method.md`) apply before any design does: scores from a model are usable only after its training cutoff, a
+long test needs a point-in-time model or a lexicon method, and news dated inside a holdout window is holdout data.
+
+- **Source:** IBKR's API, the provider's broadtape contract (`BRFG:BRFG_ALL`, security type `NEWS`, exchange `BRFG`), historical headlines
+  (`reqHistoricalNews`, newest first, 300 a request) and article bodies (`reqNewsArticle`). Provider content is for Nicolas's own use: never
+  committed, published or shared.
+- **Collection:** `scripts/ingest/download_ibkr_news.py --apply`, hourly while IB Gateway is signed in (scheduled tasks). The first run pulled
+  the history IBKR keeps (about 3 years, assumed); later runs page back until they overlap the newest stored item by a day.
+- **Files:** JSON Lines, UTF-8 (`\n` line ends, every line ends with one), one JSON object per line, keys in the order below, every value text
+  except `article_type` (a number). A reader takes every `*.jsonl` directly in `headlines/` or `bodies/` (`tests/contract_reader.py`,
+  `read_news_folder_like_research_pdf`) and never sub-folders. Nothing else with a `.jsonl` name is written there; a `*.jsonl.tmp` is an
+  unfinished write and is not read.
+- **Add-only.** A line is never edited or removed; a file only grows, by an atomic replace whose new content starts with the old bytes.
+
+### `headlines/news_headlines_YYYYMMDD.jsonl`
+
+| Field | Meaning |
+|---|---|
+| `provider_code` | `BRFG` |
+| `article_id` | IBKR's id, text as received |
+| `published_ts` | IBKR's time of the item (epoch, read as UTC), in New York time with offset, e.g. `2026-07-17 09:30:05-04:00`; empty if IBKR's time could not be read |
+| `first_seen_ts` | when this collector received the page that held the item, New York time with offset |
+| `date` | New York date of `first_seen_ts` (the file's date) |
+| `collection_mode` | `historical` (the only mode; live streaming is not built) |
+| `scope` | `BRFG:BRFG_ALL` (the broadtape contract asked) |
+| `headline` | as received, never edited (it may start with IBKR's `{...}` metadata block) |
+| `revision_of` | empty, or the `first_seen_ts` of the latest earlier row of the same `(provider_code, article_id)`, whose headline differs |
+| `headline_sha256` | SHA-256 of the UTF-8 headline |
+| `run_id` | the run that received it |
+
+- **Key:** `(provider_code, article_id, headline_sha256)`. A pull that returns a known article with the same headline adds nothing; with a
+  different headline, a new row with `revision_of` set.
+- **Clock (for the research's registry, proposed):** `available_ts` = the later of `published_ts` and `first_seen_ts`, plus the delay the
+  research sets. Rows of the first run (the backfill) carry that run's `first_seen_ts`: a design may use them only from then, unless a method
+  that cannot know the future (a lexicon method or a point-in-time model, T3) is applied with `published_ts`. **Caveat:** IBKR's archive may
+  show a headline as edited after its first publication; for backfilled items the original wording cannot be known.
+
+### `bodies/news_bodies_YYYYMMDD.jsonl`
+
+| Field | Meaning |
+|---|---|
+| `provider_code`, `article_id` | the headline row's |
+| `body_first_seen_ts` | when this collector received the body, New York time with offset |
+| `date` | New York date of `body_first_seen_ts` |
+| `article_type` | IBKR's type: `0` text or HTML, `1` binary |
+| `body_format` | `html` (the text holds `<` and `>`), `text`, or `binary_base64` (type 1, as IBKR sent it) |
+| `body` | as received, never edited |
+| `body_sha256` | SHA-256 of the UTF-8 body |
+| `run_id` | the run that received it |
+
+- **One body per `(provider_code, article_id)`**, fetched once (newest articles first, at most 2000 a run): a body changed later at the source
+  is not seen. A body that fails three times is no longer asked for (`ibkr_news_staging/body_failures.json`, counts in each manifest).
+- **Clock:** a body is available from the later of its headline's `available_ts` and `body_first_seen_ts`.
+
+### Provenance and checks
+
+- Every pull is first written to `ibkr_news_staging/<run id>_<provider>_headlines.jsonl` or `<run id>_bodies.jsonl` (flushed to disk), then added
+  to raw, then moved to `ibkr_news_staging/merged/`, which keeps every pull as received. A run stopped half-way leaves its staging file; the
+  next run merges it first (a half-written last line is dropped and counted).
+- Pages overlap by 6 hours; a page that does not reach back to the previous page's oldest item is counted as a gap, and the run ends
+  `finished_with_problems` (exit code 2), as does a pull stopped by its page limit or an item with an unreadable time.
+- Output and manifests hold counts only: never a headline, a body, an IBKR error text or a date.

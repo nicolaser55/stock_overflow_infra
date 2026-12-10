@@ -1,0 +1,31 @@
+# Scheduled ingest (Task Scheduler, as nico, only when signed in)
+
+Decided 2026-12-11 (project document `claude/HANDOFF_2026-12-11_infra_phase_c_decided.md`): hourly news while IB Gateway is signed in,
+daily FRED, tasks that run "only when logged on" as nico (no stored password), alerts by e-mail through the bot address, covering failed
+runs, runs that did not happen, and the nightly Windows backup.
+
+| File | Role |
+|---|---|
+| `install_scheduled.ps1` | makes the installed copy of the clone's current commit, its venv, and registers the four tasks |
+| `../scripts/machine/run_scheduled.py` | what each task starts (in the copy): one job, its checks, its alerts |
+| `../ingest/scheduled.py` | the logic: copy check, time limit, log, state, alerts, silence, backup status |
+| `../scripts/machine/store_alert_mail.py` | stores the bot address, its app password and the recipient in nico's Credential Manager |
+
+**Why a copy.** A task that ran the clone would run whatever branch is checked out there, and the clone's venv installs `ingest` in
+editable mode (it points back to the clone). The copy is `git archive` of one commit in `%LOCALAPPDATA%\so_ingest\app`, with its own venv
+(`setup_venv.py --no-project`: the package is not installed in it; `PYTHONPATH` points to `app`). Before every job the wrapper checks every file
+against `app\INSTALLED.json` and that the job's Python imports `ingest` from `app`; manifests name the installed commit. After every merged
+change that should reach the schedule, run `install_scheduled.ps1 -Apply` again (it refuses a clone with uncommitted changes or not on main).
+
+**Why "only when logged on".** Without a stored password, "run whether logged on or not" cannot read Credential Manager (the FRED key, the mail
+settings); IB Gateway needs nico signed in anyway. So nothing runs while nobody is signed in. The check task runs 10 minutes after each sign-in
+and reports what was missed. The tasks use `pythonw.exe`: no console window opens every hour.
+
+**Alerts.** A failure mails at once, then once a day while it lasts, then once when the job works again. IB Gateway not reachable
+(exit code 3) mails only from the second failed run in a row (50 minutes): its daily restart costs one hourly run now and then. Silence (a job's last success older
+than its limit while nothing is failing) and the backup (`last_status.json` missing, failed, or older than 30 hours) mail at most once a day
+each. A mail holds counts, durations, run ids and the masked tail of the run's log: no date on or after `print_dates_before`, no secret.
+Exit codes of a run: 0 the job worked, 1 it failed, 2 an alert could not be sent (see its log), 3 the wrapper itself broke.
+
+**Where things are.** `%LOCALAPPDATA%\so_ingest\logs\` (one log per run, kept 60 days), `state\state.json`, `app\`, `venv\`. The backup status
+file is `<target root>\_backup_logs\last_status.json` unless `backup_status_file` is set in `config\local.toml`.

@@ -10,6 +10,11 @@ target_root = ""
 ibkr_host = "127.0.0.1"
 ibkr_port = 4001
 ibkr_client_id = 1
+# The news collector's client id (scripts/ingest/download_ibkr_news.py), so it can be connected while a bar download runs.
+ibkr_news_client_id = 11
+
+# The nightly backup's status file, read by the scheduled check (default: <target_root>/_backup_logs/last_status.json).
+# backup_status_file = "D:/<folder>/quarantine/_backup_logs/last_status.json"
 
 # Printed output (every tool) names a date only if it is before this one; later dates print as ####-##-##.
 # Keep it at or before the start of the active holdout window. It must be written YYYY-MM-DD; a date later than 2025-01-01 also

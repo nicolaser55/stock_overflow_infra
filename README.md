@@ -3,7 +3,11 @@
 Machine-side code of the Stock Overflow project:
 - **`ingest/`** downloads market data from IBKR (SPY 1-minute bars; VIX and VIX3M daily and 1-minute bars), checks it and adds
   it to the project's complete data tree, the quarantine. It also brings in two Treasury rates (FRED DTB3 and DGS10) with every
-  first release and revision, and SPY dividends (State Street, cross-checked against Yahoo Finance).
+  first release and revision, SPY dividends (State Street, cross-checked against Yahoo Finance), and IBKR news (Briefing.com
+  headlines and article bodies, add-only, with the time each item was first seen).
+- **`scheduled/`** runs the news (hourly) and FRED (daily) downloads unattended through Task Scheduler, as nico while signed in,
+  from an installed copy of one commit, and e-mails on a failed run, on silence, and on a failed nightly backup. See
+  [`scheduled/README.md`](scheduled/README.md).
 - **`backup/`** backs up the quarantine and the research records to the NAS every night (restic over SFTP, encrypted, run as
   SYSTEM from a volume snapshot), and tests restores. See [`backup/README.md`](backup/README.md).
 - **`vm_status/`** sends this host's Windows Update facts to the Linux VM `so-vm` every 5 minutes (SSH as SYSTEM, a key that may

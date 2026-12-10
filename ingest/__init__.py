@@ -5,6 +5,8 @@ Stock Overflow Ingest (package of stock_overflow_infra)
     ingest.records          run manifests, source locks, checksums, secret redaction
     ingest.ibkr_client      IBKR connection: per-request results, version-agnostic callbacks, account list dropped
     ingest.ibkr_news        IBKR news requests and the read-only news probe (counts only)
+    ingest.news             IBKR news collector (BRFG): headlines and bodies, staging, add-only merge into raw (contract version 4)
+    ingest.scheduled        the scheduled tasks' wrapper: installed copy check, time limit, log, e-mail alerts, silence and backup check
     ingest.ibkr_download    SPY: session selection, concurrent download, minute-by-minute check, staging files, download log
     ingest.sessions         New York clock, NYSE schedule, session checks, issue report
     ingest.raw_files        file names, text-preserving read / write, roll-up rules, merge engine

@@ -42,6 +42,53 @@ when it is before `print_dates_before` (`####-##-##` otherwise).
 News Configuration). About five minutes. `--depth` (up to half an hour) pages back through history and counts items per year. It saves nothing and prints counts only: never a headline, an error text, or a year on or after
 `print_dates_before`.
 
+## News (IBKR, Briefing.com BRFG)
+
+Runs by itself every hour through the scheduled tasks (below) while IB Gateway is signed in. By hand, with IB Gateway signed in:
+
+```powershell
+.\venv-infra\Scripts\python.exe scripts\ingest\download_ibkr_news.py                    # dry run: pull headlines, count what is new
+.\venv-infra\Scripts\python.exe scripts\ingest\download_ibkr_news.py --apply            # add new headlines, then up to 2000 bodies
+.\venv-infra\Scripts\python.exe scripts\ingest\download_ibkr_news.py --apply --backfill # page through the whole history (fills a gap)
+.\venv-infra\Scripts\python.exe scripts\ingest\download_ibkr_news.py --apply --merge-only   # merge what a stopped run left (no Gateway)
+```
+
+- The first `--apply` pulls the whole history IBKR keeps (about 90 pages, a few minutes); the bodies of that history then arrive over the next
+  hourly runs (2000 a run, newest first). Each run prints and records counts only: pulled, pages, gaps, new rows, revisions, bodies fetched,
+  failed, still pending.
+- Client id 11 (`ibkr_news_client_id` in `config/local.toml`), so a bar download (client id 1) can run at the same time.
+- Exit 2 (`finished_with_problems`): a gap between pages, a page limit, or an unreadable item. A gap after a long Gateway outage: run once with
+  `--backfill`. Exit 3: IB Gateway not reachable.
+- Files and rules: `docs/DATA_CONTRACT.md`, `ibkr_news/`. Never paste a headline or a body into a chat.
+
+## Scheduled runs and alerts
+
+Task Scheduler runs, as nico and only while nico is signed in, an **installed copy** of one commit with its own venv
+(`%LOCALAPPDATA%\so_ingest`), never the clone (`scheduled/README.md`):
+
+| Task | When | Runs |
+|---|---|---|
+| `SO ingest news` | every hour at minute 17 | the news collector, `--apply` (50-minute limit) |
+| `SO ingest FRED` | daily at 02:40 | `download_fred_series.py --apply` (20-minute limit) |
+| `SO ingest check` | daily at 09:10, and 10 minutes after sign-in | the silence and backup check only |
+| `SO ingest alert test` | only by hand | a deliberate failure: must send a mail |
+
+Alerts go by e-mail from the bot address: a failed run (at once, then a reminder each day while it fails, then "works again"; IB
+Gateway not reachable only from the second failed run in a row); a job whose
+last success is too old while nothing is failing (news 26 h, FRED 50 h: the runs are not happening); the nightly Windows backup's
+`last_status.json` missing, failed or older than 30 h. Every run checks all of these. Nothing runs, and nothing alerts, while nobody is
+signed in: after a reboot, sign in (and sign in to IB Gateway); the check 10 minutes later reports what was missed.
+
+```powershell
+.\venv-infra\Scripts\python.exe scripts\machine\store_alert_mail.py             # once: bot address, app password (hidden), recipient
+.\venv-infra\Scripts\python.exe scripts\machine\store_alert_mail.py --send-test
+.\scheduled\install_scheduled.ps1                                                  # dry run; again with -Apply after every merged change
+Start-ScheduledTask -TaskName 'SO ingest alert test'                                # a failure mail must arrive
+& "$env:LOCALAPPDATA\so_ingest\venv\Scripts\python.exe" -I "$env:LOCALAPPDATA\so_ingest\app\scripts\machine\run_scheduled.py" --status
+```
+
+Logs: `%LOCALAPPDATA%\so_ingest\logs\<job>_<run id>.log` (60 days); state: `%LOCALAPPDATA%\so_ingest\state\state.json`.
+
 ## End-to-end check without touching raw (2005 sessions)
 
 ```
@@ -111,7 +158,8 @@ One time per machine, store the FRED API key in Windows Credential Manager (inpu
 .\venv-infra\Scripts\python.exe scripts\machine\store_fred_key.py --check
 ```
 
-Then, by hand, whenever the rates should be brought up to date (`--series DGS10` for one of them):
+It runs by itself daily through the scheduled tasks (above). By hand, whenever the rates should be brought up to date (`--series DGS10`
+for one of them):
 
 ```powershell
 .\venv-infra\Scripts\python.exe scripts\ingest\download_fred_series.py            # dry run: fetch, check, compare (nothing written)
