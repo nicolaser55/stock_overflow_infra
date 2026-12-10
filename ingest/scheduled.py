@@ -202,7 +202,7 @@ def get_import_problem_str(app_root_str_in, python_str_in=None):
     app_str = os.path.normcase(os.path.abspath(app_root_str_in))
     try:
         result = subprocess.run([python_str_in or get_child_python_str(), "-c", "import ingest, os; print(os.path.abspath(ingest.__file__))"],
-                                cwd=app_root_str_in, env=get_child_env_dict(app_root_str_in), capture_output=True, text=True, timeout=120,
+                                cwd=app_root_str_in, env=get_child_env_dict(app_root_str_in), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError) as error:
         return f"the job's Python could not be started ({type(error).__name__})"

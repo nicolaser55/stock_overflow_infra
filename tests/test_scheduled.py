@@ -198,10 +198,10 @@ def test_wrapper(harness_in, install_str_in, backup_str_in):
     assert harness_in.take_subject_list().count("alert test (deliberate failure) FAILED") == 2
     # THE SCRIPT ITSELF (-I): RECORD, STATUS; ingest COMES FROM ITS OWN COPY
     script_str = f"{app_str}scripts/machine/run_scheduled.py"
-    result = subprocess.run([sys.executable, "-I", script_str, "--record-install", "--commit", "c" * 40, "--tree", "d" * 40], capture_output=True, text=True,
+    result = subprocess.run([sys.executable, "-I", script_str, "--record-install", "--commit", "c" * 40, "--tree", "d" * 40], capture_output=True, text=True, encoding="utf-8", errors="replace",
                             env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     assert result.returncode == 0 and "imports ingest from" in result.stdout, result.stdout + result.stderr
-    result = subprocess.run([sys.executable, "-I", script_str, "--status"], capture_output=True, text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    result = subprocess.run([sys.executable, "-I", script_str, "--status"], capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     assert result.returncode == 0 and "ok_job" in result.stdout and "matches INSTALLED.json" in result.stdout, result.stdout + result.stderr
     # THE MANIFEST OF AN INSTALLED COPY NAMES ITS COMMIT
     from ingest import records

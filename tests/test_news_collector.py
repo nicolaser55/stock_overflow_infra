@@ -172,7 +172,7 @@ def test_leftovers(rawzone_str_in):
     # THE SCRIPT ITSELF, MERGE ONLY (NO CONNECTION): MANIFEST, LOCK RELEASED, COUNTS ONLY
     env_dict = {**os.environ, "SO_INGEST_TARGET_ROOT": rawzone_str_in[:-len("store01_rawzone/")], "PYTHONIOENCODING": "utf-8"}
     result = subprocess.run([sys.executable, f"{REPO_STR}/scripts/ingest/download_ibkr_news.py", "--apply", "--merge-only", "--skip-root-check"],
-                            capture_output=True, text=True, env=env_dict, cwd=REPO_STR)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_dict, cwd=REPO_STR)
     output_str = result.stdout + result.stderr
     assert result.returncode == 2 and SECRET_STR not in output_str and "half-written staging line" in output_str, output_str
     assert '"body_added_int": 5' in output_str and not os.listdir(f"{rawzone_str_in}_ingest/locks"), output_str
