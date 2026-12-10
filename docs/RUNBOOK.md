@@ -36,6 +36,12 @@ when it is before `print_dates_before` (`####-##-##` otherwise).
 3. Check the merge, then merge: `python scripts\ingest\merge_index_staging_into_raw.py`, then with `--apply`.
 4. Refresh the development view in the research workspace, as above.
 
+## What news IBKR gives (read-only probe)
+
+`python scripts\ingest\probe_ibkr_news.py`, with IB Gateway signed in and the free providers enabled (Configure > Settings > API >
+News Configuration). About five minutes; it saves nothing and prints counts only: never a headline, an error text, or a year on or after
+`print_dates_before`.
+
 ## End-to-end check without touching raw (2005 sessions)
 
 ```

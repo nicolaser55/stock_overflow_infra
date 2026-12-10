@@ -45,6 +45,9 @@ def test_callbacks():
     assert len(get_name_list(EWrapper.historicalData)) == 2, get_name_list(EWrapper.historicalData)
     assert len(get_name_list(EWrapper.historicalDataEnd)) == 3, get_name_list(EWrapper.historicalDataEnd)
     assert len(get_name_list(EWrapper.nextValidId)) == 1 and len(get_name_list(EWrapper.managedAccounts)) == 1
+    # THE NEWS CALLBACKS (ingest.ibkr_news)
+    for name_str, count_int in [("newsProviders", 1), ("historicalNews", 5), ("historicalNewsEnd", 2), ("newsArticle", 3), ("contractDetails", 2), ("contractDetailsEnd", 1)]:
+        assert len(get_name_list(getattr(EWrapper, name_str))) == count_int, (name_str, get_name_list(getattr(EWrapper, name_str)))
     # AN ERROR IN THE INSTALLED LAYOUT IS READ CORRECTLY (VALUES BY ARGUMENT NAME)
     sample_dict = {"errorTime": 1700000000000, "errorCode": 162, "errorString": "HMDS query returned no data", "advancedOrderRejectJson": ""}
     name_list = get_name_list(EWrapper.error)
@@ -54,7 +57,7 @@ def test_callbacks():
     # BARS STILL CARRY THE FIELDS THE CLIENT READS
     bar = BarData()
     assert all(hasattr(bar, name_str) for name_str in ["date", "open", "high", "low", "close", "volume"])
-    passed(f"callbacks: historicalData, historicalDataEnd, nextValidId, managedAccounts as expected; error() layout {name_list} read correctly")
+    passed(f"callbacks: historicalData, historicalDataEnd, nextValidId, managedAccounts and the news callbacks as expected; error() layout {name_list} read correctly")
 
 # CHECK: THE ACCOUNT LIST IS DROPPED IN BOTH LAYOUTS
 def test_account_list():

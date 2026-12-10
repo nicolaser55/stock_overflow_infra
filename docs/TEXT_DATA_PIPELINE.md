@@ -1,6 +1,6 @@
 # Text data pipeline: design and starting brief
 
-*Status: **design, nothing built** (written 2026-12-08 by Claude, audit chat C12 of `stock_overflow_workspace`, at infra
+*Status: **design; the probe (section 5, item 1) is built, the collector is not** (written 2026-12-08 by Claude, audit chat C12 of `stock_overflow_workspace`, at infra
 `main` `4a1817c` and workspace `main` `c5eb017`). This file is the whole brief for the chat that starts the work: it says
 what to build, in which order, what must never happen, and what is still Nicolas's to decide. Labels: **verified** = checked
 in code or in the vendor's documentation on 2026-12-08; **decided** = Nicolas's decision; **proposed** = this design, not yet
