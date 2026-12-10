@@ -2,7 +2,7 @@
 
 Machine-side code of the Stock Overflow project:
 - **`ingest/`** downloads market data from IBKR (SPY 1-minute bars; VIX and VIX3M daily and 1-minute bars), checks it and adds
-  it to the project's complete data tree, the quarantine. It also brings in the 3-month T-bill rate (FRED DTB3) with every
+  it to the project's complete data tree, the quarantine. It also brings in two Treasury rates (FRED DTB3 and DGS10) with every
   first release and revision, and SPY dividends (State Street, cross-checked against Yahoo Finance).
 - **`backup/`** backs up the quarantine and the research records to the NAS every night (restic over SFTP, encrypted, run as
   SYSTEM from a volume snapshot), and tests restores. See [`backup/README.md`](backup/README.md).
@@ -78,7 +78,7 @@ has the full sequence, with the steps that follow in the research workspace.
 | Compare a re-download with raw (read only) | `scripts\ingest\check_redownload_against_raw.py` | – |
 | Put back an interrupted roll-up (dry run, then `--apply`) | `scripts\ingest\restore_pending_merge.py` | the same script |
 
-**3-month T-bill rate (FRED DTB3):** store the API key once with `scripts\machine\store_fred_key.py`, then
+**Treasury rates (FRED DTB3 and DGS10):** store the API key once with `scripts\machine\store_fred_key.py`, then
 `scripts\ingest\download_fred_series.py` (dry run) and `--apply`. No IB Gateway needed.
 
 **SPY dividends:** `scripts\ingest\import_spy_dividends.py --ssga-file <State Street XLSX>` (dry run) and `--apply`

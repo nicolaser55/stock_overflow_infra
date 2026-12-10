@@ -1,5 +1,9 @@
 import os
+import gzip
 import json
+import time
+import hashlib
+import http.client
 import shutil
 import urllib.parse
 import urllib.request
@@ -13,12 +17,13 @@ from ingest import config
 from ingest.records import get_file_sha256_str
 
 """
-FRED / ALFRED Series With First-Release Vintages (DTB3 first; UNRATE later reuses this module)
+FRED / ALFRED Series With First-Release Vintages (daily Treasury rates: DTB3, DGS10)
 
 One request series per run: every real-time period of every observation (FRED API series/vintagedates, then series/observations
-with output_type 1 in windows of at most 1000 vintage dates), paged. The pages are saved as downloaded, with their SHA-256, before parsing.
+with output_type 1 in windows of at most 1000 vintage dates), paged. A run that adds rows keeps the pages (gzip); the manifest of
+every --apply run holds the SHA-256 of each page as downloaded.
 
-Published rows (contract version 2, docs/DATA_CONTRACT.md):
+Published rows (docs/DATA_CONTRACT.md):
     date, available_ts, observation_date, value_pct, vintage_realtime_start, vintage_kind, ingest_run_id
     - first_seen:           the first real-time period of an observation; available_ts = the later of its realtime_start and the next
                             US federal business day after the observation, at 16:30 New York.
@@ -50,10 +55,15 @@ AVAILABLE_TIME_STR = "16:30:00"
 FRED_COLUMN_STR_LIST = ["date", "available_ts", "observation_date", "value_pct", "vintage_realtime_start", "vintage_kind", "ingest_run_id"]
 FRED_KEY_STR_LIST = ["observation_date", "vintage_realtime_start"]
 
-# DEFINE THE SERIES THIS MODULE PUBLISHES
+# DEFINE THE WAITS BEFORE ANOTHER TRY AFTER A NETWORK ERROR OR A BUSY SERVER (seconds; ONE TRY MORE THAN THE LIST HAS ENTRIES)
+RETRY_WAIT_SECONDS_LIST = [5, 30]
+
+# DEFINE THE SERIES THIS MODULE PUBLISHES (DAILY H.15 RATES ONLY: THE AVAILABILITY CLOCK BELOW IS WRONG FOR A MONTHLY OR QUARTERLY SERIES)
 FRED_SERIES_SPEC_DICT = {
     "DTB3": {"folder_str": "fred_dtb3", "file_str": "dtb3.csv", "lock_str": "fred_dtb3", "value_min_float": -1.0, "value_max_float": 20.0,
              "business_day_bool": True},
+    "DGS10": {"folder_str": "fred_dgs10", "file_str": "dgs10.csv", "lock_str": "fred_dgs10", "value_min_float": -1.0, "value_max_float": 20.0,
+              "business_day_bool": True},
 }
 
 # CLASS: A FRED REQUEST THAT FAILED (THE MESSAGE NEVER HOLDS THE URL OR THE KEY)
@@ -92,18 +102,28 @@ def get_fred_response_bytes(endpoint_str_in, query_dict_in, api_key_str_in, time
     # BUILD THE REQUEST
     query_dict = {**query_dict_in, "api_key": api_key_str_in, "file_type": "json"}
     request = urllib.request.Request(f"{FRED_API_URL_STR}{endpoint_str_in}?{urllib.parse.urlencode(query_dict)}", headers={"User-Agent": "stock_overflow_infra"})
-    # SEND IT; ERRORS ARE RE-RAISED WITHOUT THE URL (IT HOLDS THE KEY)
-    try:
-        with urllib.request.urlopen(request, timeout=timeout_int_in) as response:
-            return response.read()
-    except urllib.error.HTTPError as error:
+    # SEND IT, AGAIN AFTER A NETWORK ERROR OR A BUSY SERVER; ERRORS ARE RE-RAISED WITHOUT THE URL (IT HOLDS THE KEY)
+    for wait_seconds in [*RETRY_WAIT_SECONDS_LIST, None]:
         try:
-            message_str = json.loads(error.read().decode("utf-8")).get("error_message", "")
-        except Exception:
-            message_str = ""
-        raise FredError(f"FRED answered HTTP {error.code}. {message_str}".replace(api_key_str_in, "***")) from None
-    except urllib.error.URLError as error:
-        raise FredError(f"FRED could not be reached ({type(error.reason).__name__}).") from None
+            with urllib.request.urlopen(request, timeout=timeout_int_in) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            try:
+                message_str = json.loads(error.read().decode("utf-8")).get("error_message", "")
+            except Exception:
+                message_str = ""
+            fred_error = FredError(f"FRED answered HTTP {error.code}. {message_str}".replace(api_key_str_in, "***"))
+            # A REFUSED REQUEST STAYS REFUSED: ONLY "TOO MANY REQUESTS" AND SERVER ERRORS ARE TRIED AGAIN
+            if error.code != 429 and error.code < 500:
+                raise fred_error from None
+        except urllib.error.URLError as error:
+            fred_error = FredError(f"FRED could not be reached ({type(error.reason).__name__}).")
+        except (OSError, http.client.HTTPException) as error:
+            # A CONNECTION LOST WHILE THE ANSWER IS BEING READ
+            fred_error = FredError(f"FRED's answer was cut off ({type(error).__name__}).")
+        if wait_seconds is None:
+            raise fred_error from None
+        time.sleep(wait_seconds)
 
 # FUNCTION: GET EVERY PAGE OF ONE QUERY
 def get_paged_body_list(getter_in, endpoint_str_in, query_dict_in, list_key_str_in):
@@ -329,7 +349,7 @@ def read_published_pdf(file_path_str_in):
     # READ AS TEXT AND CHECK THE HEADER
     published_pdf = pd.read_csv(file_path_str_in, dtype=str, keep_default_na=False)
     if list(published_pdf.columns) != FRED_COLUMN_STR_LIST:
-        raise FredError(f"{file_path_str_in} has other columns than contract version 2; nothing written.")
+        raise FredError(f"{file_path_str_in} has other columns than the data contract's; nothing written.")
     return published_pdf
 
 # FUNCTION: COMPARE NEW ROWS WITH THE PUBLISHED ROWS (APPEND-ONLY)
@@ -404,16 +424,24 @@ def save_page_list(page_bytes_list_in, folder_path_str_in):
     Returns:
         list[dict]: File name and SHA-256 per page
     """
-    # WRITE EACH PAGE AS DOWNLOADED, THEN HASH IT
+    # WRITE EACH PAGE COMPRESSED (mtime=0: THE SAME PAGE ALWAYS GIVES THE SAME FILE)
     os.makedirs(folder_path_str_in, exist_ok=True)
-    file_list = []
     for index_int, page_bytes in enumerate(page_bytes_list_in):
-        file_path_str = f"{folder_path_str_in}page_{index_int:03d}.json"
-        with open(file_path_str, "wb") as file:
-            file.write(page_bytes)
-        file_list.append({"file_str": os.path.basename(file_path_str), "sha256_str": get_file_sha256_str(file_path_str)})
+        with open(f"{folder_path_str_in}page_{index_int:03d}.json.gz", "wb") as file:
+            file.write(gzip.compress(page_bytes, mtime=0))
     # RETURN THE LIST
-    return file_list
+    return get_page_hash_list(page_bytes_list_in)
+
+# FUNCTION: HASH THE DOWNLOADED PAGES
+def get_page_hash_list(page_bytes_list_in):
+    """
+    Args:
+        page_bytes_list_in (list[bytes]): Response bodies
+
+    Returns:
+        list[dict]: File name and SHA-256 of each page as downloaded (before compression)
+    """
+    return [{"file_str": f"page_{index_int:03d}.json", "sha256_str": hashlib.sha256(page_bytes).hexdigest()} for index_int, page_bytes in enumerate(page_bytes_list_in)]
 
 # FUNCTION: RUN ONE SERIES (FETCH, BUILD, CHECK, AND PUBLISH WHEN apply)
 def run_fred_series_dict(series_str_in, apply_bool_in, run_id_str_in, page_getter_in=None, today_str_in=None):
@@ -453,15 +481,18 @@ def run_fred_series_dict(series_str_in, apply_bool_in, run_id_str_in, page_gette
     # DRY RUN: STOP HERE
     if not apply_bool_in:
         return summary_dict
-    # SAVE THE PAGES AS DOWNLOADED
+    # NOTHING NEW: LEAVE THE PUBLISHED FILE AS IT IS, AND KEEP ONLY THE HASHES OF THE PAGES (EACH ANSWER HOLDS THE WHOLE HISTORY, SO A DAILY
+    # RUN WOULD OTHERWISE STORE IT AGAIN EVERY DAY)
+    if add_pdf.empty:
+        summary_dict["download_file_list"] = get_page_hash_list(page_bytes_list)
+        return summary_dict
+    # SAVE THE PAGES
     download_path_str = f"{config.INGEST_RECORD_PATH_STR}downloads/{spec_dict['folder_str']}/{run_id_str_in}/"
     summary_dict["download_file_list"] = save_page_list(page_bytes_list, download_path_str)
-    # NOTHING NEW: LEAVE THE PUBLISHED FILE AS IT IS
-    if add_pdf.empty:
-        return summary_dict
-    # BACK UP THE PUBLISHED FILE, THEN WRITE THE UNION ATOMICALLY (PUBLISHED ROWS UNCHANGED) AND READ IT BACK
+    # BACK UP THE PUBLISHED FILE (ONE COPY, REPLACED EACH TIME: THE NIGHTLY BACKUP KEEPS OLDER ONES), THEN WRITE THE UNION ATOMICALLY
+    # (PUBLISHED ROWS UNCHANGED) AND READ IT BACK
     union_pdf = pd.concat([published_pdf, add_pdf], ignore_index=True).sort_values(FRED_KEY_STR_LIST)[FRED_COLUMN_STR_LIST]
-    write_union_verified(union_pdf, file_path_str, f"{config.RAWZONE_PATH_STR}{spec_dict['folder_str']}_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}/",
+    write_union_verified(union_pdf, file_path_str, f"{config.RAWZONE_PATH_STR}{spec_dict['folder_str']}_backup_latest/",
                          FRED_COLUMN_STR_LIST, FredError)
     summary_dict["published_sha256_str"] = get_file_sha256_str(file_path_str)
     # RETURN THE SUMMARY

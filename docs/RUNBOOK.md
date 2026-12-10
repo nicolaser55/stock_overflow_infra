@@ -102,7 +102,7 @@ they never use the configured target root or any real data (they do read `print_
 After any change to the TWS API or the venv: `python tests\test_installed_ibapi.py` (version, callback arguments, account list
 dropped, ibapi loggers at WARNING). It is not part of CI, which uses ibapi 9.81 as a stand-in.
 
-## 3-month T-bill rate (FRED DTB3)
+## Treasury rates (FRED DTB3 and DGS10)
 
 One time per machine, store the FRED API key in Windows Credential Manager (input hidden; keep your own copy in Enpass):
 
@@ -111,14 +111,14 @@ One time per machine, store the FRED API key in Windows Credential Manager (inpu
 .\venv-infra\Scripts\python.exe scripts\machine\store_fred_key.py --check
 ```
 
-Then, by hand, whenever the rate should be brought up to date:
+Then, by hand, whenever the rates should be brought up to date (`--series DGS10` for one of them):
 
 ```powershell
 .\venv-infra\Scripts\python.exe scripts\ingest\download_fred_series.py            # dry run: fetch, check, compare (nothing written)
 .\venv-infra\Scripts\python.exe scripts\ingest\download_fred_series.py --apply    # save the responses, add new rows
 ```
 
-A run that stops (exit 1) wrote nothing. The summary is counts only.
+A series that stops wrote nothing; the other one still runs, and the exit code is 1. The summary is counts only.
 
 ## SPY dividends (State Street, cross-checked against Yahoo Finance)
 

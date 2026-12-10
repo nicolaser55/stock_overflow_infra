@@ -1,6 +1,8 @@
 # Data contract: what this repository writes for `stock_overflow_workspace`
 
-**Contract version 2 (2026-11-08): version 1 plus the 3-month T-bill rate (DTB3) and SPY dividends. The research reads version 2
+**Contract version 3 (2026-12-11): version 2 plus the 10-year Treasury yield (DGS10), which the research does not read yet (it must be
+registered there first). Nothing of version 2 changed for a reader. Version 2 (2026-11-08): version 1 plus the 3-month T-bill rate (DTB3)
+and SPY dividends. The research reads version 2
 (`so/core/external_data.py` in `stock_overflow_workspace`, from D3; checked at workspace commit `c5012d6`).** The research workspace reads files only and never imports this repository. This document
 is the whole interface between the two. A change to any folder name, file name, column or meaning below raises the version.
 That change lands in this file, in `tests/contract_reader.py`, and in the research side (`so/paths.py`, the loaders,
@@ -30,7 +32,9 @@ merge step touches its files), or while `print_dates_before` is not usable (belo
 ├── ibkr_spy_1min_staging/               SPY downloads not yet merged, merged/, download_log_v2.csv, merge_log_v2.csv
 ├── ibkr_vix_family_staging/             the same for VIX / VIX3M
 ├── <raw folder>_backup_YYYYMMDD_HHMMSS/ copies made before any raw file is changed
+├── fred_<series>_backup_latest/        the FRED file before its last change (one copy; older ones are in the nightly backup)
 ├── fred_dtb3/dtb3.csv                    3-month T-bill rate, every first release and revision (version 2)
+├── fred_dgs10/dgs10.csv                  10-year Treasury yield, the same layout as DTB3 (version 3)
 ├── spy_dividends/spy_dividends.csv      SPY distributions from 2005, first release and revisions (version 2)
 └── _ingest/                             ingest records: runs/<run id>.json (manifests), locks/<name>.lock, pending/ (journals of merge steps in progress),
                                          downloads/<source>/<run id>/ (responses as downloaded),
@@ -81,6 +85,8 @@ refresh never copies them into the development view.
 - **Append-only.** A published row is never edited or removed. A correction is a new row with its own `available_ts`.
   A source that changes an already-published vintage stops the run; nothing is written.
 - **Responses are kept as downloaded** under `_ingest/downloads/<source>/<run id>/`, with their SHA-256 in the run manifest.
+  FRED: gzip files, kept only by a run that added rows (each answer holds the whole history); every `--apply` manifest has the SHA-256 of
+  the pages before compression.
 - **Output is counts only.** A printed line or a manifest names a date only if it is before `print_dates_before` (machine
   setting, at or before the start of the holdout window), and never a value. The setting must be a real date written
   `YYYY-MM-DD`, not later than 2025-01-01 unless `print_dates_before_later_ok = true` is also set; otherwise no date is shown and
@@ -115,6 +121,11 @@ refresh never copies them into the development view.
   vintage after the retrieval date; `available_ts` after the observation date; values parse and lie in [−1, 20].
   **Reported:** rows moved later by the floor, observations on a weekend or federal holiday, weekdays with no observation (holiday or not), first releases
   of `.`, and observations whose first release differs from the latest.
+
+## `fred_dgs10/dgs10.csv`: 10-year Treasury, constant maturity (FRED DGS10, H.15)
+
+The same columns, key, kinds, clock and checks as `fred_dtb3/dtb3.csv`. `value_pct` is an investment-basis yield in percent, **not** a
+discount rate. **Not registered in the research yet:** no experiment reads it.
 
 ## `spy_dividends/spy_dividends.csv`: SPY distributions (State Street, cross-checked against Yahoo Finance)
 

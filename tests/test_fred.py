@@ -1,7 +1,9 @@
 import os
 import sys
+import gzip
 import json
 import glob
+import hashlib
 import tempfile
 import subprocess
 
@@ -139,18 +141,23 @@ def test_publish():
     summary_dict = fred.run_fred_series_dict("DTB3", True, "RUN1", get_fake_getter(PERIOD_TUPLE_LIST), "2026-01-01")
     published_pdf = pd.read_csv(file_path_str, dtype=str, keep_default_na=False)
     assert len(published_pdf) == 9 and list(published_pdf.columns) == fred.FRED_COLUMN_STR_LIST
-    assert len(glob.glob(f"{config.INGEST_RECORD_PATH_STR}downloads/fred_dtb3/RUN1/page_*.json")) == 7
+    assert len(glob.glob(f"{config.INGEST_RECORD_PATH_STR}downloads/fred_dtb3/RUN1/page_*.json.gz")) == 7
+    # A SAVED PAGE UNPACKS TO WHAT WAS DOWNLOADED (THE HASH IN THE MANIFEST)
+    page_dict = summary_dict["download_file_list"][0]
+    page_bytes = gzip.open(f"{config.INGEST_RECORD_PATH_STR}downloads/fred_dtb3/RUN1/{page_dict['file_str']}.gz").read()
+    assert hashlib.sha256(page_bytes).hexdigest() == page_dict["sha256_str"] and "vintage_dates" in json.loads(page_bytes)
     first_bytes = open(file_path_str, "rb").read()
     # A RERUN ADDS NOTHING AND LEAVES THE FILE BYTE-FOR-BYTE
     summary_dict = fred.run_fred_series_dict("DTB3", True, "RUN2", get_fake_getter(PERIOD_TUPLE_LIST), "2026-01-01")
     assert summary_dict["row_to_add_count_int"] == 0 and open(file_path_str, "rb").read() == first_bytes
+    assert not os.path.exists(f"{config.INGEST_RECORD_PATH_STR}downloads/fred_dtb3/RUN2") and len(summary_dict["download_file_list"]) == 7
     # A NEW VINTAGE ADDS ONE REVISION ROW; EARLIER ROWS KEEP THEIR RUN ID
     new_list = PERIOD_TUPLE_LIST + [("2005-02-01", "9999-12-31", "2005-01-04", "2.28")]
     summary_dict = fred.run_fred_series_dict("DTB3", True, "RUN3", get_fake_getter(new_list), "2026-01-01")
     published_pdf = pd.read_csv(file_path_str, dtype=str, keep_default_na=False)
     assert summary_dict["row_to_add_count_int"] == 1 and len(published_pdf) == 10
     assert published_pdf["ingest_run_id"].value_counts().to_dict() == {"RUN1": 9, "RUN3": 1}
-    assert glob.glob(f"{config.RAWZONE_PATH_STR}fred_dtb3_backup_*/dtb3.csv")
+    assert open(f"{config.RAWZONE_PATH_STR}fred_dtb3_backup_latest/dtb3.csv", "rb").read() == first_bytes
     # A SOURCE THAT CHANGES A PUBLISHED VINTAGE STOPS THE RUN; THE FILE IS UNTOUCHED
     before_bytes = open(file_path_str, "rb").read()
     changed_list = [(s, e, d, "2.99" if (d, s) == ("2005-01-03", "2005-01-04") else v) for s, e, d, v in new_list]
@@ -204,6 +211,33 @@ def test_partial_and_readback():
     assert open(file_path_str, "rb").read() == before_bytes
     passed("partial answers refused; published rows no longer sent stop the run; a write that does not read back is undone")
 
+# TEST: ANOTHER TRY AFTER A NETWORK ERROR, NONE AFTER A REFUSAL; DGS10 GOES TO ITS OWN FILE
+def test_retry_and_dgs10():
+    import http.client, io, urllib.error
+    from unittest import mock
+    def get_http_error(code_int):
+        return urllib.error.HTTPError("https://x", code_int, "x", {}, io.BytesIO(b"{}"))
+    class CutOff:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): raise http.client.IncompleteRead(b"")
+    for effect_list, call_int, ok_bool in [([urllib.error.URLError("x"), get_http_error(503), io.BytesIO(b"{}")], 3, True), ([TimeoutError(), CutOff(), get_http_error(429)], 3, False),
+                                           ([get_http_error(400)], 1, False)]:
+        with mock.patch("urllib.request.urlopen", side_effect=effect_list) as opener, mock.patch("time.sleep") as sleeper:
+            try:
+                assert fred.get_fred_response_bytes("series/observations", {}, "k" * 32) == b"{}" and ok_bool
+            except fred.FredError:
+                assert not ok_bool
+            assert opener.call_count == call_int and sleeper.call_count == call_int - 1
+    # DGS10: ITS OWN FOLDER, FILE AND LOCK; DTB3 IS NOT TOUCHED
+    dtb3_bytes = open(f"{config.RAWZONE_PATH_STR}fred_dtb3/dtb3.csv", "rb").read()
+    summary_dict = fred.run_fred_series_dict("DGS10", True, "RUN9", get_fake_getter(PERIOD_TUPLE_LIST), "2026-01-01")
+    assert summary_dict["row_to_add_count_int"] == 9 and len(fred.read_published_pdf(f"{config.RAWZONE_PATH_STR}fred_dgs10/dgs10.csv")) == 9
+    assert open(f"{config.RAWZONE_PATH_STR}fred_dtb3/dtb3.csv", "rb").read() == dtb3_bytes
+    for key_str in ["folder_str", "lock_str"]:
+        assert len({spec_dict[key_str] for spec_dict in fred.FRED_SERIES_SPEC_DICT.values()}) == len(fred.FRED_SERIES_SPEC_DICT)
+    passed("network errors are tried again, refusals are not; DGS10 has its own folder, file and lock")
+
 # TEST: ERRORS NEVER CARRY THE KEY
 def test_key_never_shown():
     secret_str = "abcdefghij0123456789abcdefghij01"
@@ -223,7 +257,7 @@ def test_key_never_shown():
             fred.get_fred_response_bytes("series/observations", {"series_id": "DTB3"}, secret_str)
         except fred.FredError as error:
             assert secret_str not in str(error) and "HTTP 400" in str(error), str(error)
-    with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError(f"https://x?api_key={secret_str}")):
+    with mock.patch("time.sleep"), mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError(f"https://x?api_key={secret_str}")):
         try:
             fred.get_fred_response_bytes("series/observations", {"series_id": "DTB3"}, secret_str)
         except fred.FredError as error:
@@ -339,7 +373,9 @@ def test_isolation_and_reason():
     result = run("download_fred_series.py", "--apply")
     assert result.returncode == 1 and "No FRED API key" in result.stdout and "interrupted merge" not in result.stdout, result.stdout + result.stderr
     manifest_list = [json.load(open(path_str, encoding="utf-8")) for path_str in glob.glob(f"{root_str}store01_rawzone/_ingest/runs/*.json")]
-    assert len(manifest_list) == 1 and manifest_list[0]["status_str"] == "failed" and "No FRED API key" in manifest_list[0]["error_str"], manifest_list
+    # THE FIRST SERIES FAILING DOES NOT STOP THE SECOND: ONE FAILED MANIFEST EACH, NO LOCK LEFT
+    assert len(manifest_list) == len(fred.FRED_SERIES_SPEC_DICT) == 2 and all(m["status_str"] == "failed" and "No FRED API key" in m["error_str"] for m in manifest_list), manifest_list
+    assert os.listdir(f"{root_str}store01_rawzone/_ingest/locks") == []
     result = run("merge_staging_into_raw.py")
     assert result.returncode == 1 and "interrupted merge" in result.stdout, result.stdout + result.stderr
     # A JOURNAL THAT CANNOT BE READ STOPS FRED TOO
@@ -356,6 +392,7 @@ if __name__ == "__main__":
     test_checks()
     test_publish()
     test_partial_and_readback()
+    test_retry_and_dgs10()
     test_key_never_shown()
     test_script()
     test_run_start_failure()
