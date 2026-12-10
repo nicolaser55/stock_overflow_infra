@@ -16,7 +16,8 @@ body of an article. Each news request ends in one status: "complete", "pacing", 
 News text is never printed here, and no error message is: a message could quote a headline, so callers show IBKR's error CODE only.
 
 Dates (IBKR documentation, read 2026-12-11): startDateTime is exclusive, endDateTime inclusive, "yyyy-MM-dd HH:mm:ss"; "if both are set,
-endDateTime is ignored"; the time zone is not stated. The probe measures what really happens.
+endDateTime is ignored"; the time zone is not stated. Measured 2026-12-11 (first probe): an end alone is ignored (the newest items come), and
+a start alone returns the items BEFORE it, newest first. So a start is a cursor that pages back in time. The depth probe pages that way.
 """
 
 # DEFINE THE FREE PROVIDERS (IBKR DOCUMENTATION)
@@ -255,7 +256,7 @@ def run_news_probe(app_in, first_year_int_in=2005, body_count_int_in=5):
     # EACH PROVIDER, THROUGH SPY AND THROUGH ITS OWN BROADTAPE CONTRACT
     for provider_str in wanted_str_list:
         # THE BROADTAPE SYMBOL FOLLOWS THE DOCUMENTATION'S EXAMPLE ("BRF:BRF_ALL"); FOR THESE CODES IT IS A GUESS, WHICH THE PROBE SETTLES
-        for label_str, contract in [("SPY", get_contract()), ("broadtape", get_contract(f"{provider_str}:{provider_str}_ALL", "NEWS", "", provider_str, ""))]:
+        for label_str, contract in [("SPY", get_contract()), ("broadtape", get_broadtape_contract(provider_str))]:
             print(f"\n=== {provider_str} through {label_str} ===")
             id_dict = app_in.get_contract_id_dict(contract)
             if id_dict["status_str"] != "complete" or not id_dict["answer_list"]:
@@ -297,6 +298,108 @@ def run_news_probe(app_in, first_year_int_in=2005, body_count_int_in=5):
                     print(f"  June {year_int}, {mode_str}: answer {count_dict['total_int']}, before June {count_dict['before_int']}, in June {count_dict['inside_int']}, "
                           f"after June {count_dict['after_int']} [{get_problem_str(result_dict)}]")
     # RETURN WHETHER ANYTHING CAME
+    return found_bool
+
+# FUNCTION: GET A PROVIDER'S BROADTAPE CONTRACT (THE PATTERN "BRFG:BRFG_ALL" ON EXCHANGE "BRFG" WORKED FOR BRFG AND DJNL)
+def get_broadtape_contract(provider_str_in):
+    return get_contract(f"{provider_str_in}:{provider_str_in}_ALL", "NEWS", "", provider_str_in, "")
+
+# FUNCTION: PAGE BACK THROUGH ONE CONTRACT'S HISTORY AND PRINT COUNTS
+def page_back_dict(app_in, contract_id_int_in, provider_str_in, newest_dict_in, first_year_int_in, max_page_int_in):
+    """
+    Args:
+        app_in (NewsApp): Connected application
+        contract_id_int_in (int): Contract id
+        provider_str_in (str): Provider code
+        newest_dict_in (dict): The answer without dates (the newest items)
+        first_year_int_in (int): Stop once items are older than this year
+        max_page_int_in (int): Most requests
+
+    Returns:
+        dict: year -> count, earliest UTC time, pages, stop reason, the cursor-to-newest gaps (hours)
+    """
+    # START FROM THE OLDEST OF THE NEWEST ITEMS
+    seen_set = {answer[2] for answer in newest_dict_in["answer_list"]}
+    ts_list = [ts for ts in (get_news_utc_ts(answer[0]) for answer in newest_dict_in["answer_list"]) if ts is not None]
+    year_dict, gap_list, page_int, stop_str = {}, [], 0, f"{max_page_int_in} pages"
+    for ts in ts_list:
+        year_dict[ts.year] = year_dict.get(ts.year, 0) + 1
+    cursor_ts = min(ts_list)
+    while page_int < max_page_int_in:
+        # ONE HOUR OF OVERLAP (THE CURSOR'S TIME ZONE IS UNKNOWN); REPEATS ARE DROPPED BY ARTICLE ID
+        request_ts = cursor_ts + pd.Timedelta(hours=1)
+        result_dict = app_in.get_headline_dict(contract_id_int_in, provider_str_in, request_ts.strftime("%Y-%m-%d %H:%M:%S"))
+        page_int += 1
+        if result_dict["status_str"] != "complete":
+            stop_str = f"a request ended {get_problem_str(result_dict)}"
+            break
+        page_ts_list = [ts for ts in (get_news_utc_ts(answer[0]) for answer in result_dict["answer_list"]) if ts is not None]
+        new_list = [answer for answer in result_dict["answer_list"] if answer[2] not in seen_set]
+        if page_ts_list:
+            gap_list.append((request_ts - max(page_ts_list)).total_seconds() / 3600)
+        if not new_list or not page_ts_list:
+            stop_str = "no older item"
+            break
+        for answer in new_list:
+            seen_set.add(answer[2])
+            if (ts := get_news_utc_ts(answer[0])) is not None:
+                year_dict[ts.year] = year_dict.get(ts.year, 0) + 1
+        if min(page_ts_list) >= cursor_ts:
+            stop_str = "the cursor did not move back"
+            break
+        cursor_ts = min(page_ts_list)
+        if cursor_ts.year < first_year_int_in:
+            stop_str = f"reached {first_year_int_in}"
+            break
+    return {"year_dict": year_dict, "earliest_ts": cursor_ts, "page_int": page_int, "stop_str": stop_str, "gap_list": gap_list}
+
+# FUNCTION: HOW FAR BACK EACH PROVIDER GOES, PAGING BACK THROUGH SPY AND ITS BROADTAPE CONTRACT (COUNTS ONLY)
+def run_news_depth_probe(app_in, provider_str_list_in=None, first_year_int_in=2004, max_page_int_in=800):
+    """
+    Prints, per provider and contract: the newest answer's size, then (when it is full) the items per calendar year, the earliest year and why
+    paging stopped. A year is named only when it ends before config.PRINT_DATES_BEFORE_STR; later items are never counted by period.
+
+    Args:
+        app_in (NewsApp): Connected application
+        provider_str_list_in (list[str] | None): Providers (None = every provider of the account)
+        first_year_int_in (int): Stop paging once items are older than this year
+        max_page_int_in (int): Most requests per contract
+
+    Returns:
+        bool: True when at least one contract returned a headline
+    """
+    # THE PROVIDERS
+    account_str_list = app_in.get_provider_code_str_list()
+    if account_str_list is None:
+        print("❌ IBKR did not answer the provider request.")
+        return False
+    provider_str_list = [code_str for code_str in (provider_str_list_in or account_str_list) if code_str in account_str_list]
+    print(f"Providers probed: {', '.join(provider_str_list) or 'none'}")
+    found_bool = False
+    for provider_str in provider_str_list:
+        for label_str, contract in [("SPY", get_contract()), ("broadtape", get_broadtape_contract(provider_str))]:
+            print(f"\n=== {provider_str} through {label_str} ===")
+            id_dict = app_in.get_contract_id_dict(contract)
+            if id_dict["status_str"] != "complete" or not id_dict["answer_list"]:
+                print(f"  no contract ({get_problem_str(id_dict)})")
+                continue
+            newest_dict = app_in.get_headline_dict(id_dict["answer_list"][0], provider_str)
+            print(f"  newest: {len(newest_dict['answer_list'])} headline(s), more: {newest_dict['has_more_bool']} [{get_problem_str(newest_dict)}]")
+            found_bool = found_bool or bool(newest_dict["answer_list"])
+            if newest_dict["answer_list"]:
+                print_body_line(app_in, provider_str, "newest", newest_dict["answer_list"][:3])
+            if len(newest_dict["answer_list"]) < HEADLINE_LIMIT_INT:
+                continue
+            # PAGE BACK
+            depth_dict = page_back_dict(app_in, id_dict["answer_list"][0], provider_str, newest_dict, first_year_int_in, max_page_int_in)
+            shown_list = [year_int for year_int in sorted(depth_dict["year_dict"]) if f"{year_int}-12-31" < config.PRINT_DATES_BEFORE_STR]
+            gap_list = sorted(depth_dict["gap_list"])
+            print(f"  paged back {depth_dict['page_int']} request(s); stopped: {depth_dict['stop_str']}; "
+                  f"median hours from cursor (read as UTC) to the newest item returned: {round(gap_list[len(gap_list) // 2], 1) if gap_list else 'n/a'}")
+            earliest_str = str(depth_dict["earliest_ts"].year) if f"{depth_dict['earliest_ts'].year}-12-31" < config.PRINT_DATES_BEFORE_STR else "not shown (after the cut-off)"
+            print(f"  earliest year reached: {earliest_str}")
+            for year_int in shown_list:
+                print(f"  {year_int}: {depth_dict['year_dict'][year_int]} headline(s)")
     return found_bool
 
 # FUNCTION: TRY A FEW BODIES AND PRINT COUNTS

@@ -39,7 +39,7 @@ when it is before `print_dates_before` (`####-##-##` otherwise).
 ## What news IBKR gives (read-only probe)
 
 `python scripts\ingest\probe_ibkr_news.py`, with IB Gateway signed in and the free providers enabled (Configure > Settings > API >
-News Configuration). About five minutes; it saves nothing and prints counts only: never a headline, an error text, or a year on or after
+News Configuration). About five minutes. `--depth` (up to half an hour) pages back through history and counts items per year. It saves nothing and prints counts only: never a headline, an error text, or a year on or after
 `print_dates_before`.
 
 ## End-to-end check without touching raw (2005 sessions)

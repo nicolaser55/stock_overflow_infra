@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pandas as pd
 from ibapi.contract import ContractDetails
 from ingest import config, ibkr_news
-from ingest.ibkr_news import NewsApp, get_news_utc_ts, run_news_probe
+from ingest.ibkr_news import NewsApp, get_news_utc_ts, run_news_probe, run_news_depth_probe
 from fake_ibkr import FakeConnectionApp
 
 """
@@ -28,7 +28,8 @@ def passed(name_str_in):
 # DEFINE THE TEXT THAT MUST NEVER BE PRINTED
 SECRET_STR = "SECRETHEADLINE"
 
-# CLASS: SIMULATED NEWS SERVER (one headline a day at noon UTC, 2023-01-01 to 2026-06-30; "if both dates are set, the end is ignored")
+# CLASS: SIMULATED NEWS SERVER (one headline a day at noon UTC, 2023-01-01 to 2026-06-30), AS MEASURED: AN END ALONE IS IGNORED, A START RETURNS
+# THE ITEMS BEFORE IT
 class FakeNewsApp(NewsApp, FakeConnectionApp):
     def __init__(self, provider_str_list_in=("BRFG", "DJNL", "OTHER"), epoch_bool_in=True, silent_bool_in=False):
         NewsApp.__init__(self)
@@ -51,9 +52,7 @@ class FakeNewsApp(NewsApp, FakeConnectionApp):
             return
         day_list = list(pd.date_range("2023-01-01 12:00", "2026-06-30 12:00", tz="UTC"))
         if startDateTime:
-            day_list = [ts for ts in day_list if ts > pd.Timestamp(startDateTime, tz="UTC")]
-        elif endDateTime:
-            day_list = [ts for ts in day_list if ts <= pd.Timestamp(endDateTime, tz="UTC")]
+            day_list = [ts for ts in day_list if ts < pd.Timestamp(startDateTime, tz="UTC")]
         send_list = day_list[::-1][:totalResults]
         def answer():
             for ts in send_list:
@@ -91,11 +90,11 @@ def test_probe():
         found_bool, text_str = run_probe_tuple(app)
         assert found_bool and SECRET_STR not in text_str, text_str
         assert "Providers of the account: BRFG, DJNL, OTHER" in text_str and "Free providers missing:   BRFUPDN" in text_str, text_str
-        # 30 A MONTH IN THE SIMULATED HISTORY; NOTHING BEFORE 2023; THREE EMPTY YEARS END THE SEARCH
-        assert "June 2024: 30 headline(s) | answer: 300, before June 270, after June 0 [complete]" in text_str, text_str
-        assert "June 2023: 30 headline(s) | answer: 181" in text_str and "June 2022: 0" in text_str and "June 2020: 0" in text_str and "June 2019" not in text_str, text_str
+        # AN END ALONE IS IGNORED (AS MEASURED), SO EVERY JUNE IS EMPTY AND THREE EMPTY YEARS END THE SEARCH
+        assert "June 2024: 0 headline(s) | answer: 300, before June 0, after June 300 [complete]" in text_str, text_str
+        assert "June 2022: 0" in text_str and "June 2021" not in text_str, text_str
         # THE DATE BEHAVIOUR IS MEASURED
-        assert "June 2024, start only: answer 300, before June 0, in June 0, after June 300" in text_str and "June 2024, start and end: answer 300" in text_str, text_str
+        assert "June 2024, start only: answer 300, before June 300, in June 0, after June 0" in text_str and "June 2024, start and end: answer 300" in text_str, text_str
         # NO YEAR ON OR AFTER THE CUT-OFF (2025-01-01)
         assert "2025" not in text_str and "2026" not in text_str, text_str
         # A MISSING BROADTAPE CONTRACT AND A REFUSED BODY SHOW THEIR CODE ONLY
@@ -111,8 +110,29 @@ def test_cutoff():
         _, text_str = run_probe_tuple(FakeNewsApp())
     finally:
         config.PRINT_DATES_BEFORE_STR = saved_str
-    assert "2024" not in text_str and "June 2023: 30" in text_str, text_str
+    assert "2024" not in text_str and "June 2023: 0" in text_str, text_str
     passed("probe: a sample month that reaches the cut-off is not shown")
+
+# TEST: THE DEPTH PROBE PAGES BACK TO THE FIRST ITEM; YEARS ON OR AFTER THE CUT-OFF ARE NOT NAMED
+def test_depth():
+    app = FakeNewsApp()
+    assert app.connect_app()
+    stream = io.StringIO()
+    with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+        found_bool = run_news_depth_probe(app, None, 2004, 50)
+    app.disconnect_app()
+    text_str = stream.getvalue()
+    assert found_bool and SECRET_STR not in text_str and "2025" not in text_str and "2026" not in text_str, text_str
+    assert "Providers probed: BRFG, DJNL, OTHER" in text_str and "  2023: 365 headline(s)\n  2024: 366 headline(s)" in text_str, text_str
+    assert "earliest year reached: 2023" in text_str and "stopped: no older item" in text_str and "cursor (read as UTC) to the newest item returned: 1.0" in text_str, text_str
+    # A CAP ON REQUESTS STOPS IT
+    app = FakeNewsApp()
+    assert app.connect_app()
+    stream = io.StringIO()
+    with contextlib.redirect_stdout(stream):
+        run_news_depth_probe(app, ["BRFG"], 2004, 1)
+    assert "stopped: 1 pages" in stream.getvalue() and "earliest year reached: 2024" in stream.getvalue() and "2023" not in stream.getvalue(), stream.getvalue()
+    passed("depth probe: pages back by its start cursor, counts per year before the cut-off only, stops at the first item or the cap")
 
 # TEST: NO FREE PROVIDER, AND A SERVER THAT DOES NOT ANSWER
 def test_no_answer():
@@ -154,6 +174,7 @@ if __name__ == "__main__":
     test_times()
     test_probe()
     test_cutoff()
+    test_depth()
     test_no_answer()
     test_quiet_errors()
     print("\nAll news tests passed ✅")
