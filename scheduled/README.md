@@ -22,7 +22,8 @@ settings); IB Gateway needs nico signed in anyway. So nothing runs while nobody 
 and reports what was missed. The tasks use `pythonw.exe`: no console window opens every hour.
 
 **Alerts.** A failure mails at once, then once a day while it lasts, then once when the job works again. IB Gateway not reachable
-(exit code 3) mails only from the second failed run in a row (50 minutes): its daily restart costs one hourly run now and then. Silence (a job's last success older
+(exit code 3) and "connected but IBKR did not answer" (exit code 4) mail only from the second failed run in a row (50 minutes): a
+restart or a short outage on IBKR's side costs one hourly run now and then. Silence (a job's last success older
 than its limit while nothing is failing) and the backup (`last_status.json` missing, failed, or older than 30 hours) mail at most once a day
 each. A mail holds counts, durations, run ids and the masked tail of the run's log: no date on or after `print_dates_before`, no secret.
 Exit codes of a run: 0 the job worked, 1 it failed, 2 an alert could not be sent (see its log), 3 the wrapper itself broke.

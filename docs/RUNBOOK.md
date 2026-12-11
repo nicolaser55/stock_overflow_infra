@@ -58,7 +58,7 @@ Runs by itself every hour through the scheduled tasks (below) while IB Gateway i
   failed, still pending.
 - Client id 11 (`ibkr_news_client_id` in `config/local.toml`), so a bar download (client id 1) can run at the same time.
 - Exit 2 (`finished_with_problems`): a gap between pages, a page limit, or an unreadable item. A gap after a long Gateway outage: run once with
-  `--backfill`. Exit 3: IB Gateway not reachable.
+  `--backfill`. Exit 3: IB Gateway not reachable. Exit 4: connected, but IBKR did not answer (timeouts).
 - Files and rules: `docs/DATA_CONTRACT.md`, `ibkr_news/`. Never paste a headline or a body into a chat.
 
 ## Scheduled runs and alerts
@@ -74,7 +74,7 @@ Task Scheduler runs, as nico and only while nico is signed in, an **installed co
 | `SO ingest alert test` | only by hand | a deliberate failure: must send a mail |
 
 Alerts go by e-mail from the bot address: a failed run (at once, then a reminder each day while it fails, then "works again"; IB
-Gateway not reachable only from the second failed run in a row); a job whose
+Gateway not reachable, or IBKR not answering, only from the second failed run in a row); a job whose
 last success is too old while nothing is failing (news 26 h, FRED 50 h: the runs are not happening); the nightly Windows backup's
 `last_status.json` missing, failed or older than 30 h. Every run checks all of these. Nothing runs, and nothing alerts, while nobody is
 signed in: after a reboot, sign in (and sign in to IB Gateway); the check 10 minutes later reports what was missed.

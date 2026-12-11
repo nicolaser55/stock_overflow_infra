@@ -68,6 +68,8 @@ BACKUP_SILENCE_HOURS = 30
 # ALERTS (minutes): IB GATEWAY'S DAILY RESTART MAKES ONE HOURLY RUN FAIL NOW AND THEN; TWO FAILED RUNS IN A ROW ALERT
 GATEWAY_EXIT_CODE_INT = 3
 GATEWAY_GRACE_MINUTES = 50
+# DEFINE THE EXIT CODE OF "CONNECTED, BUT IBKR DID NOT ANSWER" (TIMEOUTS ONLY): THE SAME GRACE (SEEN 2026-12-11, ONE HOURLY RUN)
+NO_ANSWER_EXIT_CODE_INT = 4
 
 # DEFINE THE JOBS: script (relative to app/), arguments, time limit (seconds), silence limit (hours since the last success; None = not checked)
 JOB_SPEC_DICT = {
@@ -518,6 +520,8 @@ def run_scheduled_dict(job_str_in, app_root_str_in, python_str_in=None, backup_s
     else:
         if result_dict["exit_code_int"] == GATEWAY_EXIT_CODE_INT:
             reason_str = "IB Gateway could not be reached (signed out after the weekly sign-in, closed, or its API is off). Sign in again."
+        elif result_dict["exit_code_int"] == NO_ANSWER_EXIT_CODE_INT:
+            reason_str = "connected, but IBKR did not answer (every attempt timed out) in two runs in a row. Check IB Gateway's connection lines."
         elif outcome_str == "timeout":
             reason_str = f"stopped at its time limit ({spec_dict['timeout_seconds_int'] // 60} minutes); the process tree was ended."
         elif outcome_str == "broken_copy":
@@ -528,10 +532,10 @@ def run_scheduled_dict(job_str_in, app_root_str_in, python_str_in=None, backup_s
             reason_str = f"ended with exit code {result_dict['exit_code_int']}."
         job_state_dict.setdefault("failing_since_utc", now_utc.isoformat(timespec="seconds"))
         failing_hours_float = (now_utc - get_utc(job_state_dict["failing_since_utc"])).total_seconds() / 3600
-        grace_hours_float = GATEWAY_GRACE_MINUTES / 60 if result_dict["exit_code_int"] == GATEWAY_EXIT_CODE_INT else 0.0
+        grace_hours_float = GATEWAY_GRACE_MINUTES / 60 if result_dict["exit_code_int"] in (GATEWAY_EXIT_CODE_INT, NO_ANSWER_EXIT_CODE_INT) else 0.0
         first_bool = not job_state_dict.get("last_alert_utc")
         if first_bool and failing_hours_float < grace_hours_float and job_str_in != "alert_test":
-            log(f"IB Gateway not reachable for {failing_hours_float * 60:.0f} minute(s): no alert before {GATEWAY_GRACE_MINUTES}")
+            log(f"exit {result_dict['exit_code_int']} for {failing_hours_float * 60:.0f} minute(s): no alert before {GATEWAY_GRACE_MINUTES}")
         elif job_str_in == "alert_test" or first_bool or get_due_bool(job_state_dict.get("last_alert_utc"), now_utc):
             label_str = "FAILED" if first_bool else "still failing"
             body_str = (f"{spec_dict['label_str']}: {reason_str}\nFailing for {failing_hours_float:.0f} hour(s).\n\n"

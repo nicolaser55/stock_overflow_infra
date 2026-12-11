@@ -205,6 +205,17 @@ def test_problems():
         app = FakeBroadtapeApp(item_list, failing_id_set_in=failing_set)
         summary_dict = run_once_dict(app, rawzone_str, f"fail{run_int}", max_body_int_in=10)
     assert summary_dict["body_given_up_int"] == 2 and summary_dict["failed_int"] == 0, summary_dict
+    # A SERVER THAT NEVER ANSWERS HEADLINES: NewsNoAnswerError (THE SCRIPT'S EXIT 4)
+    class SilentApp(FakeBroadtapeApp):
+        def reqHistoricalNews(self, *args):
+            pass
+    silent_app = SilentApp(item_list)
+    silent_app.news_timeout_seconds = 0.2
+    try:
+        run_once_dict(silent_app, get_rawzone_str(), "silent", max_body_int_in=0)
+        raise AssertionError("no error without an answer")
+    except news.NewsNoAnswerError:
+        pass
     passed("problems: a UTC cursor is covered, a 14-hour cursor error is found as gaps, failing bodies are given up after three tries")
 
 # TEST: THE CONTRACT READER AND THE REPOSITORY GUARD SEE NEWS FILES AS DATA

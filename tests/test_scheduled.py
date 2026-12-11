@@ -60,7 +60,7 @@ def make_install_str(job_code_dict_in):
 
 # FUNCTION: ADD TEST JOBS (SCRIPTS IN app/scripts/)
 def add_jobs():
-    for job_str, timeout_int, silence_value in [("ok_job", 60, 30), ("fail_job", 60, None), ("slow_job", 2, None), ("gateway_job", 60, None)]:
+    for job_str, timeout_int, silence_value in [("ok_job", 60, 30), ("fail_job", 60, None), ("slow_job", 2, None), ("gateway_job", 60, None), ("noanswer_job", 60, None)]:
         scheduled.JOB_SPEC_DICT[job_str] = {"label_str": job_str, "script_str": f"scripts/{job_str}.py", "arg_str_list": ["--apply"],
                                             "timeout_seconds_int": timeout_int, "silence_hours_int": silence_value}
     # THE REAL JOBS ARE NOT IN THESE TESTS' SILENCE CHECK (THEY HAVE NO SCRIPT IN THE TEST COPY)
@@ -72,6 +72,7 @@ JOB_CODE_DICT = {
     "fail_job": f"print('checked 2025-03-04 and 2024-12-31; {SECRET_STR}'); raise SystemExit(1)",
     "slow_job": "import time, subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)",
     "gateway_job": "raise SystemExit(3)",
+    "noanswer_job": "raise SystemExit(4)",
 }
 
 # FUNCTION: A BACKUP STATUS FILE
@@ -116,6 +117,14 @@ def test_failure_alerts(harness_in, install_str_in, backup_str_in):
     run("gateway_job")
     assert harness_in.mail_list[0][0] == "gateway_job FAILED" and "IB Gateway could not be reached" in harness_in.mail_list[0][1], harness_in.mail_list
     harness_in.take_subject_list()
+    # IBKR DID NOT ANSWER: THE SAME GRACE
+    run("noanswer_job")
+    assert harness_in.take_subject_list() == []
+    harness_in.advance(1)
+    run("noanswer_job")
+    assert harness_in.mail_list[0][0] == "noanswer_job FAILED" and "did not answer" in harness_in.mail_list[0][1], harness_in.mail_list
+    harness_in.take_subject_list()
+    harness_in.advance(-1)
     passed("a failure mails at once (IB Gateway after two failed runs), reminds every 24 h, says when it works again; the log tail is masked")
 
 # TEST: THE TIME LIMIT ENDS THE WHOLE PROCESS TREE

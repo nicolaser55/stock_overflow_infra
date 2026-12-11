@@ -19,7 +19,7 @@ Needs IB Gateway signed in (client id ibkr_news_client_id in config/local.toml, 
 bodies of that history then arrive over the next runs. Output is counts only: never a headline, a body, an IBKR error text or a date.
 
 Exit code: 0 done; 1 stopped (nothing more written); 2 finished with problems (gaps between pages, a page limit, an unreadable item, a torn
-staging line: see the summary); 3 IB Gateway not reachable.
+staging line: see the summary); 3 IB Gateway not reachable; 4 IBKR connected but did not answer (timeouts).
 """
 
 # FUNCTION: MAIN
@@ -57,6 +57,11 @@ def main():
                     raise SystemExit(3)
             summary_dict = news.run_news_dict(app, run.run_id_str, args.apply, max_body_count_int_in=args.max_bodies,
                                               max_body_minutes_in=args.max_body_minutes, backfill_bool_in=args.backfill)
+        except news.NewsNoAnswerError as error:
+            # IBKR CONNECTED BUT DID NOT ANSWER: EXIT 4, WHICH THE SCHEDULED WRAPPER REPORTS ONLY FROM THE SECOND FAILED RUN IN A ROW
+            print(f"❌ {error}")
+            run.stop_reason_str = str(error)
+            raise SystemExit(4)
         except news.NewsError as error:
             print(f"❌ {error}")
             run.stop_with_reason(str(error))

@@ -74,6 +74,10 @@ BODY_FIELD_LIST = ["provider_code", "article_id", "body_first_seen_ts", "date", 
 class NewsError(RuntimeError):
     pass
 
+# CLASS: IBKR DID NOT ANSWER A REQUEST (EVERY ATTEMPT TIMED OUT OR HIT PACING): USUALLY A SHORT OUTAGE ON IBKR'S SIDE
+class NewsNoAnswerError(NewsError):
+    pass
+
 """
 Paths, Times, Text
 """
@@ -340,7 +344,8 @@ def get_answer_dict(request_in, label_str_in, sleep_in=time.sleep):
         status_list.append(result_dict["status_str"] + (f" {result_dict['error_code_int']}" if result_dict.get("error_code_int") is not None else ""))
         if attempt_int + 1 < REQUEST_ATTEMPT_COUNT_INT:
             sleep_in(PACING_WAIT_SECONDS if result_dict["status_str"] == "pacing" else 5)
-    raise NewsError(f"{label_str_in}: no answer after {REQUEST_ATTEMPT_COUNT_INT} attempts ({', '.join(status_list)})")
+    error_class = NewsNoAnswerError if all(status_str.split(" ")[0] in ("timeout", "pacing") for status_str in status_list) else NewsError
+    raise error_class(f"{label_str_in}: no answer after {REQUEST_ATTEMPT_COUNT_INT} attempts ({', '.join(status_list)})")
 
 # FUNCTION: GET THE CONTRACT ID OF A PROVIDER'S BROADTAPE
 def get_source_contract_id_int(app_in, provider_str_in, sleep_in=time.sleep):
