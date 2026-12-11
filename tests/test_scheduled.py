@@ -60,11 +60,12 @@ def make_install_str(job_code_dict_in):
 
 # FUNCTION: ADD TEST JOBS (SCRIPTS IN app/scripts/)
 def add_jobs():
-    for job_str, timeout_int, silence_value in [("ok_job", 60, 30), ("fail_job", 60, None), ("slow_job", 2, None), ("gateway_job", 60, None), ("noanswer_job", 60, None)]:
+    for job_str, timeout_int, silence_value in [("ok_job", 60, 30), ("fail_job", 60, None), ("slow_job", 2, None), ("gateway_job", 60, None), ("noanswer_job", 60, None),
+                                                    ("person_job", 60, None), ("problem_job", 60, None)]:
         scheduled.JOB_SPEC_DICT[job_str] = {"label_str": job_str, "script_str": f"scripts/{job_str}.py", "arg_str_list": ["--apply"],
                                             "timeout_seconds_int": timeout_int, "silence_hours_int": silence_value}
     # THE REAL JOBS ARE NOT IN THESE TESTS' SILENCE CHECK (THEY HAVE NO SCRIPT IN THE TEST COPY)
-    for job_str in ("news", "fred"):
+    for job_str in ("news", "fred", "bars"):
         scheduled.JOB_SPEC_DICT[job_str]["silence_hours_int"] = None
 
 JOB_CODE_DICT = {
@@ -73,6 +74,8 @@ JOB_CODE_DICT = {
     "slow_job": "import time, subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)",
     "gateway_job": "raise SystemExit(3)",
     "noanswer_job": "raise SystemExit(4)",
+    "person_job": "print('Needs a person: 1 journal(s)'); raise SystemExit(5)",
+    "problem_job": "raise SystemExit(2)",
 }
 
 # FUNCTION: A BACKUP STATUS FILE
@@ -124,8 +127,18 @@ def test_failure_alerts(harness_in, install_str_in, backup_str_in):
     run("noanswer_job")
     assert harness_in.mail_list[0][0] == "noanswer_job FAILED" and "did not answer" in harness_in.mail_list[0][1], harness_in.mail_list
     harness_in.take_subject_list()
+    # THE BAR JOB: "NEEDS A PERSON" (EXIT 5) AND "FINISHED WITH PROBLEMS" (EXIT 2) MAIL AT ONCE, SAYING WHAT TO DO
+    run("person_job")
+    assert harness_in.mail_list[0][0] == "person_job FAILED" and "needs a person" in harness_in.mail_list[0][1] and "restore_pending_merge.py" in harness_in.mail_list[0][1]
+    run("problem_job")
+    assert harness_in.mail_list[1][0] == "problem_job FAILED" and "finished with problems" in harness_in.mail_list[1][1], harness_in.mail_list
+    harness_in.take_subject_list()
     harness_in.advance(-1)
-    passed("a failure mails at once (IB Gateway after two failed runs), reminds every 24 h, says when it works again; the log tail is masked")
+    # THE REAL BAR JOB: ITS SCRIPT, A LIMIT ABOVE THE STEP SCRIPT'S DOWNLOAD LIMITS, AND A SILENCE LIMIT
+    bars_dict = scheduled.JOB_SPEC_DICT["bars"]
+    assert bars_dict["script_str"] == "scripts/ingest/run_bar_jobs.py" and bars_dict["timeout_seconds_int"] >= 3 * 25 * 60 and os.path.isfile(f"{REPO_STR}/{bars_dict['script_str']}")
+    passed("a failure mails at once (IB Gateway after two failed runs), reminds every 24 h, says when it works again; the log tail is masked; "
+           "the bar job's exit 5 and 2 say what to do")
 
 # TEST: THE TIME LIMIT ENDS THE WHOLE PROCESS TREE
 def test_timeout(harness_in, install_str_in, backup_str_in):

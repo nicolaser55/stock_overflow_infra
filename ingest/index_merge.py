@@ -90,6 +90,7 @@ def merge_index_staging_into_raw_pdf(symbol_str_in, bar_kind_str_in, apply_bool_
 
     Returns:
         pd.DataFrame: One row per staging file: symbol, bar_kind, file_name_str, row_count_int, missing_count_int, price_issue_count_int, in_raw_bool,
+                      conflict_minute_count_int (daily rows that differ from the row already in raw, which is kept),
                       decision_str ("add", "added", "merge", "merged", "skip: ...")
     """
     # DEFINE THE FOLDERS
@@ -183,7 +184,7 @@ def merge_index_staging_into_raw_pdf(symbol_str_in, bar_kind_str_in, apply_bool_
         # STORE THE RESULT
         row_dict_list.append({"symbol": symbol_str_in, "bar_kind": bar_kind_str_in, "file_name_str": file_row.file_name_str, "row_count_int": len(text_pdf),
                               "missing_count_int": missing_count_int, "price_issue_count_int": price_issue_count_int, "in_raw_bool": in_raw_bool,
-                              "decision_str": decision_str})
+                              "conflict_minute_count_int": conflict_count_int, "decision_str": decision_str})
     # CREATE THE RESULT DATAFRAME
     result_pdf = pd.DataFrame(row_dict_list)
     # DISPLAY THE SUMMARY

@@ -4,7 +4,9 @@ Commands run from the repository root with the venv's Python (`venv-infra\Script
 desktop (the laptop ingest was retired on 2026-11-12). `config/local.toml` gives the target root: the quarantine.
 
 Exit codes: 0 done; 1 stopped (nothing written, or the step was undone); 2 finished with problems (some sessions or files were not
-saved, or a daily merge was rolled back: see the log; the manifest says `finished_with_problems`). Printed output shows a date only
+saved, or a daily merge was rolled back: see the log; the manifest says `finished_with_problems`); 3 IB Gateway / TWS not reachable
+(downloads and news; nothing written); 4 IBKR connected but did not answer (news); 5 the scheduled bar job found something a person must
+look at first (nothing run). Printed output shows a date only
 when it is before `print_dates_before` (`####-##-##` otherwise).
 
 ## New SPY sessions
@@ -21,6 +23,7 @@ when it is before `print_dates_before` (`####-##-##` otherwise).
    `skip: <reason>`.
 5. Merge: `python scripts\ingest\merge_staging_into_raw.py --apply`
    - `--include-partial` also adds the sessions IBKR has with gaps.
+   - `--fail-on-skip` (the scheduled run) ends with exit 2 when a staged file is not added.
 6. Optional, to tidy the folder: `python scripts\ingest\organize_ohlcv_data.py`, then the same command with `--apply`.
 7. In `stock_overflow_workspace`, on the desktop, as yourself:
    - `scripts\fix_raw_bad_ticks.py` (dry run first);
@@ -70,14 +73,24 @@ Task Scheduler runs, as nico and only while nico is signed in, an **installed co
 |---|---|---|
 | `SO ingest news` | every hour at minute 17 | the news collector, `--apply` (50-minute limit) |
 | `SO ingest FRED` | daily at 02:40 | `download_fred_series.py --apply` (20-minute limit) |
+| `SO ingest bars` | daily at 14:20 (after 06:00 New York all year) | `run_bar_jobs.py`: SPY download, SPY merge, VIX/VIX3M download, VIX/VIX3M merge (90-minute limit) |
 | `SO ingest check` | daily at 09:10, and 10 minutes after sign-in | the silence and backup check only |
 | `SO ingest alert test` | only by hand | a deliberate failure: must send a mail |
 
 Alerts go by e-mail from the bot address: a failed run (at once, then a reminder each day while it fails, then "works again"; IB
 Gateway not reachable, or IBKR not answering, only from the second failed run in a row); a job whose
-last success is too old while nothing is failing (news 26 h, FRED 50 h: the runs are not happening); the nightly Windows backup's
+last success is too old while nothing is failing (news 26 h, FRED and bars 50 h: the runs are not happening); the nightly Windows backup's
 `last_status.json` missing, failed or older than 30 h. Every run checks all of these. Nothing runs, and nothing alerts, while nobody is
 signed in: after a reboot, sign in (and sign in to IB Gateway); the check 10 minutes later reports what was missed.
+
+The bar job (`scheduled/README.md`, "How a scheduled merge stays safe") alerts in three ways of its own:
+- **"needs a person, nothing was run" (exit 5).** An interrupted merge left a journal, or a merge lock was left behind. Run
+  `restore_pending_merge.py` (dry run, then `--apply`); for a lock, `--break-lock` on the script the alert names, once that run is gone.
+  The next scheduled run then catches up by itself.
+- **"finished with problems" (exit 2).** Usually a partial session waiting in staging. Look at the dry run of the merge (below); add it
+  by hand with `--include-partial`, or move the file into a `leftover_<date>` folder inside staging. The alert repeats daily until then.
+- **IB Gateway not reachable (exit 3).** Mailed only from the second failed run in a row, so a day later; the bars of the missed day
+  arrive with the next run.
 
 ```powershell
 .\venv-infra\Scripts\python.exe scripts\machine\store_alert_mail.py             # once: bot address, app password (hidden), recipient

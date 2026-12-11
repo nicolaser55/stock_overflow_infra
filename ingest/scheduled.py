@@ -70,6 +70,8 @@ GATEWAY_EXIT_CODE_INT = 3
 GATEWAY_GRACE_MINUTES = 50
 # DEFINE THE EXIT CODE OF "CONNECTED, BUT IBKR DID NOT ANSWER" (TIMEOUTS ONLY): THE SAME GRACE (SEEN 2026-12-11, ONE HOURLY RUN)
 NO_ANSWER_EXIT_CODE_INT = 4
+# DEFINE THE EXIT CODE OF "A PERSON MUST LOOK FIRST, NOTHING WAS RUN" (THE BAR RUN: AN INTERRUPTED MERGE'S JOURNAL, OR A MERGE LOCK LEFT BEHIND)
+NEEDS_PERSON_EXIT_CODE_INT = 5
 
 # DEFINE THE JOBS: script (relative to app/), arguments, time limit (seconds), silence limit (hours since the last success; None = not checked)
 JOB_SPEC_DICT = {
@@ -77,6 +79,10 @@ JOB_SPEC_DICT = {
              "timeout_seconds_int": 50 * 60, "silence_hours_int": 26},
     "fred": {"label_str": "FRED (DTB3, DGS10)", "script_str": "scripts/ingest/download_fred_series.py", "arg_str_list": ["--apply"],
              "timeout_seconds_int": 20 * 60, "silence_hours_int": 50},
+    # DAILY AFTER 06:00 NEW YORK: DOWNLOADS AND ADD-ONLY MERGES (scripts/ingest/run_bar_jobs.py). THE LIMIT IS THE LAST RESORT: THE STEP SCRIPT
+    # STOPS A DOWNLOAD AFTER 25 MINUTES ITSELF AND NEVER STOPS A MERGE, SO THIS LIMIT ONLY ENDS A MERGE THAT HANGS (ITS JOURNAL THEN STOPS THE NEXT RUN)
+    "bars": {"label_str": "IBKR bars (SPY, VIX, VIX3M)", "script_str": "scripts/ingest/run_bar_jobs.py", "arg_str_list": [],
+             "timeout_seconds_int": 90 * 60, "silence_hours_int": 50},
     # ONLY THE CHECKS (SILENCE, BACKUP, THE COPY): NO SCRIPT
     "check": {"label_str": "silence and backup check", "script_str": "", "arg_str_list": [], "timeout_seconds_int": 0, "silence_hours_int": None},
     # A DELIBERATE FAILURE (THE ALERT TEST): ALWAYS ALERTS, NEVER REMINDS, NOT IN THE SILENCE CHECK
@@ -522,6 +528,11 @@ def run_scheduled_dict(job_str_in, app_root_str_in, python_str_in=None, backup_s
             reason_str = "IB Gateway could not be reached (signed out after the weekly sign-in, closed, or its API is off). Sign in again."
         elif result_dict["exit_code_int"] == NO_ANSWER_EXIT_CODE_INT:
             reason_str = "connected, but IBKR did not answer (every attempt timed out) in two runs in a row. Check IB Gateway's connection lines."
+        elif result_dict["exit_code_int"] == NEEDS_PERSON_EXIT_CODE_INT:
+            reason_str = ("needs a person, nothing was run: an interrupted merge left a journal, or a merge lock was left behind. Run "
+                          "scripts\\ingest\\restore_pending_merge.py (dry run, then --apply), or --break-lock once that run is known to be gone; the log says which.")
+        elif result_dict["exit_code_int"] == 2:
+            reason_str = "finished with problems (exit code 2): something was not saved or not added; the log's last lines say what."
         elif outcome_str == "timeout":
             reason_str = f"stopped at its time limit ({spec_dict['timeout_seconds_int'] // 60} minutes); the process tree was ended."
         elif outcome_str == "broken_copy":

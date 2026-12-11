@@ -2,13 +2,15 @@
 
 Decided 2026-12-11 (project document `claude/HANDOFF_2026-12-11_infra_phase_c_decided.md`): hourly news while IB Gateway is signed in,
 daily FRED, tasks that run "only when logged on" as nico (no stored password), alerts by e-mail through the bot address, covering failed
-runs, runs that did not happen, and the nightly Windows backup.
+runs, runs that did not happen, and the nightly Windows backup. Added the same day: the IBKR bars (SPY 1-minute, VIX and VIX3M daily and
+1-minute), downloaded and merged once a day at 14:20 Doha, after 06:00 New York all year (a session is settled from then).
 
 | File | Role |
 |---|---|
-| `install_scheduled.ps1` | makes the installed copy of the clone's current commit, its venv, and registers the four tasks |
+| `install_scheduled.ps1` | makes the installed copy of the clone's current commit, its venv, and registers the five tasks |
 | `../scripts/machine/run_scheduled.py` | what each task starts (in the copy): one job, its checks, its alerts |
 | `../ingest/scheduled.py` | the logic: copy check, time limit, log, state, alerts, silence, backup status |
+| `../scripts/ingest/run_bar_jobs.py` | the bar job: checks the bar folders, then the two downloads and the two merges, one process each |
 | `../scripts/machine/store_alert_mail.py` | stores the bot address, its app password and the recipient in nico's Credential Manager |
 
 **Why a copy.** A task that ran the clone would run whatever branch is checked out there, and the clone's venv installs `ingest` in
@@ -27,6 +29,14 @@ restart or a short outage on IBKR's side costs one hourly run now and then. Sile
 than its limit while nothing is failing) and the backup (`last_status.json` missing, failed, or older than 30 hours) mail at most once a day
 each. A mail holds counts, durations, run ids and the masked tail of the run's log: no date on or after `print_dates_before`, no secret.
 Exit codes of a run: 0 the job worked, 1 it failed, 2 an alert could not be sent (see its log), 3 the wrapper itself broke.
+
+**How a scheduled merge stays safe (the bars).** A merge writes raw, and an interrupted one does not clear itself. So the bar job first checks
+the bar folders: a journal of an interrupted merge, or a bar lock left by anything but a download, stops it before any step with exit code 5
+("needs a person, nothing was run"); the mail says to run `restore_pending_merge.py` (dry run, then `--apply`) or `--break-lock`. A download is
+stopped after 25 minutes (safe: staging only, its lock clears itself); a merge is never stopped by the bar job, only by the task's 90-minute
+limit if it hangs, and then its journal stops the next run. Merges run with `--fail-on-skip` and without `--include-partial`: a staged file that
+is not added (a partial session, a candle problem, a date already in raw) or a daily row that differs from raw makes the run end with exit 2
+and mail, every day, until a person decides. Bars missed one day are fetched the next (a download starts after the last date present).
 
 **Where things are.** `%LOCALAPPDATA%\so_ingest\logs\` (one log per run, kept 60 days), `state\state.json`, `app\`, `venv\`. The backup status
 file is `<target root>\_backup_logs\last_status.json` unless `backup_status_file` is set in `config\local.toml`.

@@ -21,6 +21,7 @@ Prerequisite: IB Gateway (or TWS) running and logged in, API enabled on the port
 Folders: <data root>/store01_rawzone/ibkr_vix_family_staging/<index>_<bars>/ (staging), ibkr_vix_family/ (raw, see merge_index_staging_into_raw.py).
 Interrupted or failed runs are safe to repeat: finished requests are saved, and already staged or raw dates are skipped.
 Speed: about 2 requests per second at most; the full 1-minute history is about 5,000 sessions for VIX (about 20 years) and 4,200 for VIX3M.
+Exit code: 0 done (or nothing to do); 1 stopped (a check, a lock); 2 a request was not saved; 3 IB Gateway / TWS not reachable.
 """
 
 # FUNCTION: MAIN
@@ -67,7 +68,10 @@ def main():
         # CONNECT
         app = IndexApp()
         if not app.connect_app(args.host, args.port, args.client_id):
-            run.stop_with_reason("no connection to IB Gateway / TWS (not running, not signed in, or the API is off)")
+            # EXIT 3, AS THE NEWS COLLECTOR: THE SCHEDULED WRAPPER REPORTS IT ONLY FROM THE SECOND FAILED RUN IN A ROW (NOTHING WAS WRITTEN)
+            print("❌ No connection to IB Gateway / TWS (not running, not signed in, or the API is off). Exit code 3.")
+            run.stop_reason_str = "no connection to IB Gateway / TWS (not running, not signed in, or the API is off)"
+            raise SystemExit(3)
         # DOWNLOAD, THEN ALWAYS DISCONNECT
         try:
             summary_pdf = download_index_task_pdf(app, task_dict_list, max_in_flight_int_in=args.max_in_flight, run_id_str_in=run.run_id_str)

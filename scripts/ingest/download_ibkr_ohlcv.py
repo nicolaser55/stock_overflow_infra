@@ -19,6 +19,8 @@ Prerequisite: IB Gateway (or TWS) running and logged in, API enabled on the port
     python scripts/ingest/download_ibkr_ohlcv.py --start 2026-08-14 --list         # only list the sessions (no connection)
 
 Then check and merge the staged files into the raw folder: python scripts/ingest/merge_staging_into_raw.py
+
+Exit code: 0 done (or nothing to do); 1 stopped (a check, a lock); 2 a session was not saved; 3 IB Gateway / TWS not reachable.
 """
 
 # FUNCTION: PARSE THE COMMAND LINE ARGUMENTS
@@ -69,7 +71,10 @@ def main():
         # CONNECT
         app = IbkrApp()
         if not app.connect_app(args.host, args.port, args.client_id):
-            run.stop_with_reason("no connection to IB Gateway / TWS (not running, not signed in, or the API is off)")
+            # EXIT 3, AS THE NEWS COLLECTOR: THE SCHEDULED WRAPPER REPORTS IT ONLY FROM THE SECOND FAILED RUN IN A ROW (NOTHING WAS WRITTEN)
+            print("❌ No connection to IB Gateway / TWS (not running, not signed in, or the API is off). Exit code 3.")
+            run.stop_reason_str = "no connection to IB Gateway / TWS (not running, not signed in, or the API is off)"
+            raise SystemExit(3)
         # DOWNLOAD, THEN ALWAYS DISCONNECT
         try:
             summary_pdf = download_session_pdf(app, session_pdf, staging_path_str_in=staging_path_str,

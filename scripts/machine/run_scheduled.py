@@ -8,6 +8,7 @@ The scheduled run (Task Scheduler starts this file of the INSTALLED copy with th
 
     pythonw.exe -I <install root>/app/scripts/machine/run_scheduled.py --job news     # hourly: IBKR news
     pythonw.exe -I <install root>/app/scripts/machine/run_scheduled.py --job fred     # daily: FRED
+    pythonw.exe -I <install root>/app/scripts/machine/run_scheduled.py --job bars     # daily: IBKR bars (SPY, VIX, VIX3M), download and merge
     pythonw.exe -I <install root>/app/scripts/machine/run_scheduled.py --job check    # daily and at sign-in: silence and backup only
     pythonw.exe -I <install root>/app/scripts/machine/run_scheduled.py --job alert_test   # on demand: a deliberate failure, must e-mail
 
