@@ -5,9 +5,9 @@ Machine-side code of the Stock Overflow project:
   it to the project's complete data tree, the quarantine. It also brings in two Treasury rates (FRED DTB3 and DGS10) with every
   first release and revision, SPY dividends (State Street, cross-checked against Yahoo Finance), and IBKR news (Briefing.com
   headlines and article bodies, add-only, with the time each item was first seen).
-- **`scheduled/`** runs the news (hourly) and FRED (daily) downloads unattended through Task Scheduler, as nico while signed in,
-  from an installed copy of one commit, and e-mails on a failed run, on silence, and on a failed nightly backup. See
-  [`scheduled/README.md`](scheduled/README.md).
+- **`scheduled/`** runs every source unattended through Task Scheduler, as nico while signed in, from an installed copy of one
+  commit: news hourly, FRED daily, the SPY, VIX and VIX3M bars daily (download and merge), SPY dividends weekly. It e-mails on a
+  failed run, on silence, and on a failed nightly backup. See [`scheduled/README.md`](scheduled/README.md).
 - **`backup/`** backs up the quarantine and the research records to the NAS every night (restic over SFTP, encrypted, run as
   SYSTEM from a volume snapshot), and tests restores. See [`backup/README.md`](backup/README.md).
 - **`vm_status/`** sends this host's Windows Update facts to the Linux VM `so-vm` every 5 minutes (SSH as SYSTEM, a key that may
@@ -22,6 +22,9 @@ The research itself lives in [`stock_overflow_workspace`](https://github.com/nic
 workspace reads the files this repository writes and never imports its code. The interface is
 [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md).
 
+Why it works this way (the research, its holdout, point in time), every decision with its reason, the known limits and the open
+work: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
 **This repository is public.** It holds no data, no logs, no notebook outputs, no machine addresses or paths, and no
 credentials. `tests/test_repo_guard.py` and CI check this on every push. See [`SECURITY.md`](SECURITY.md).
 
@@ -30,11 +33,12 @@ credentials. `tests/test_repo_guard.py` and CI check this on every push. See [`S
 - **It writes only to the quarantine**, never to the development view. Every script checks the target root first, and every folder
   given on the command line (`--raw`, `--staging`, `--source`, `--target`) must lie inside the quarantine's `store01_rawzone/`.
 - **An interrupted roll-up is never silent.** A merge step keeps a journal until its target is verified. If the process dies in
-  between, every script except the FRED download refuses to run until `scripts\ingest\restore_pending_merge.py` has put the files back.
+  between, every script except the FRED and news downloads (whose files no merge step touches) refuses to run until
+  `scripts\ingest\restore_pending_merge.py` has put the files back; the scheduled bar job then stops and mails.
 - **Downloads go to staging.** A separate merge adds checked files to the raw folders. The merge is a dry run unless `--apply`
   is given, and it never replaces a date that is already in raw.
 - **Every writing run leaves a record**: a manifest in `store01_rawzone/_ingest/runs/`, plus the run id and a SHA-256 in every
-  log row. It also holds a lock, so the two machines cannot write the same folders at the same time.
+  log row. It also holds a lock, so two runs cannot write the same folders at the same time.
 - **No account data is ever requested.** The IBKR client drops the account list the Gateway sends at connection, masks any
   account id in IBKR's messages, and keeps ibapi's logging at WARNING. Turn on **Read-Only API** in the Gateway.
 - **ibapi 10.50.1 or later.** The client refuses to connect with an older ibapi (IBKR's minimum from 2026-12-15).
@@ -85,8 +89,12 @@ has the full sequence, with the steps that follow in the research workspace.
 **Treasury rates (FRED DTB3 and DGS10):** store the API key once with `scripts\machine\store_fred_key.py`, then
 `scripts\ingest\download_fred_series.py` (dry run) and `--apply`. No IB Gateway needed.
 
-**SPY dividends:** `scripts\ingest\import_spy_dividends.py --ssga-file <State Street XLSX>` (dry run) and `--apply`
-([`docs/RUNBOOK.md`](docs/RUNBOOK.md)).
+**SPY dividends:** `scripts\ingest\import_spy_dividends.py --ssga-download` (dry run; the workbook is fetched from State Street)
+and `--apply`, or `--ssga-file <xlsx>` for a workbook saved by hand ([`docs/RUNBOOK.md`](docs/RUNBOOK.md)).
+
+**News (IBKR, Briefing.com):** `scripts\ingest\download_ibkr_news.py` ([`docs/RUNBOOK.md`](docs/RUNBOOK.md), "News").
+
+All of these also run by themselves once the scheduled tasks are installed (`scheduled\install_scheduled.ps1`).
 
 Only one IBKR session per username can be signed in at a time.
 
@@ -99,8 +107,11 @@ ibapi layout), the repository guard, and gitleaks. It never runs the real ibapi:
 ```
 ingest/              the package (see ingest/__init__.py)
 scripts/ingest/      command-line tools (dry run by default for every tool that changes raw files)
-scripts/machine/     machine helpers run by hand: FRED key into Credential Manager, git hooks
+scripts/machine/     machine helpers: FRED key and alert mail into Credential Manager, git hooks, run_scheduled.py (what each task starts)
+scheduled/           installs the scheduled copy and its tasks; how alerts work
+backup/              the nightly NAS backup and its restore test
+vm_status/ vm_host/ vm_share/   the host side of the Linux VM so-vm: update facts, start/stop, the read-only raw share
 tests/               plain-assert suites, simulated IBKR server, temporary folders only
-docs/                data contract, runbook, what changed from the old ingest repository
+docs/                decisions, data contract, runbook, text pipeline design, what changed from the old ingest repository
 config/              local.example.toml (template); local.toml is machine-specific and git-ignored
 ```

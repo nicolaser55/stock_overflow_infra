@@ -45,6 +45,9 @@ Two pieces from the research workspace are now reproduced here instead of import
 
 ## Known limits, not fixed in D1
 
+*As of D1 (2026-11-08); kept as history. Since then the machines use ibapi 10.50 or later and the code has run against a live IB
+Gateway every day. The current list is in `docs/DECISIONS.md`, sections 3 and 4.*
+
 - **The download loop still exists twice** (SPY in `ibkr_download.py`, index in `index_download.py`). Merging the two risks
   changing download behaviour, so it waits for a delivery with time to test it against a real Gateway.
 - **A partial session keeps the bars of its last attempt**, not its best.

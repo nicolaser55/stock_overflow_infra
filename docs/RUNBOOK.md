@@ -195,7 +195,7 @@ run first (the script reads Yahoo Finance through yfinance; `--yahoo-file <csv>`
 ```
 
 If the download stops ("HTTP 403", "not an XLSX workbook", "another site"), State Street changed or blocked the address: save the
-workbook by hand from ssga.com → Resources → SPDR Dividend Distributions and use `--ssga-file`, then tell Claude.
+workbook by hand from ssga.com → Resources → SPDR Dividend Distributions and use `--ssga-file`, then update `SSGA_WORKBOOK_URL_STR` in `ingest/dividends.py` if the address moved.
 
 A disagreement with Yahoo, or an ex-date Yahoo does not list, stops the run. Settle it from the fund's annual report and add a
 line to `store01_rawzone\_ingest\resolutions\spy_dividends_resolutions.csv` (`ex_date,field,accepted_value,note`), then run again.

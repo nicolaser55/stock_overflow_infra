@@ -24,8 +24,8 @@ Every script refuses a target root that:
 
 Every folder given on the command line (`--raw`, `--staging`, `--source`, `--target`) must lie inside `<target root>/store01_rawzone/`,
 with no `VIEW.json` or `view_manifest.json` in it or above it, and not inside `SO_DATA_PATH`. Every script also refuses to run
-while a journal of an interrupted merge step is pending in `_ingest/pending/` (the FRED download: only a journal it cannot read, as no
-merge step touches its files), or while `print_dates_before` is not usable (below).
+while a journal of an interrupted merge step is pending in `_ingest/pending/` (the FRED and news downloads: only a journal they cannot
+read, as no merge step touches their files), or while `print_dates_before` is not usable (below).
 
 ```
 <target root>/store01_rawzone/
@@ -147,8 +147,8 @@ discount rate. **Not registered in the research yet:** no experiment reads it.
 | `vintage_kind` | `first_seen` or `revision` |
 | `ingest_run_id` | Run that first published the row |
 
-- **Source:** State Street's "SPDR Historical Distributions" workbook (ssga.com, SPDR Dividend Distributions page), downloaded
-  by hand and kept as received under `_ingest/downloads/spy_dividends/<run id>/`. Ex-dates from 2005-01-01 up to the run date.
+- **Source:** State Street's "SPDR Historical Distributions" workbook (ssga.com, SPDR Dividend Distributions page), fetched weekly
+  from its fixed address by the scheduled run (or saved by hand) and kept as received under `_ingest/downloads/spy_dividends/<run id>/`. Ex-dates from 2005-01-01 up to the run date.
 - **`first_seen`:** `available_ts` = the ex-date at **09:30 New York** (the approved clock); `date` = `ex_date`. This assumes
   the amount was public by the open of the ex-date. State Street announces before the ex-date, but that cannot be proven for
   every past row.
@@ -171,8 +171,8 @@ discount rate. **Not registered in the research yet:** no experiment reads it.
 
 ## `ibkr_news/`: IBKR news, Briefing.com general market columns (BRFG), headlines and bodies (version 4)
 
-**Not registered in the research yet:** no experiment reads it. The text rules (T1-T9, project document
-`claude/DECISIONS_2026-12-08_r1_method.md`) apply before any design does: scores from a model are usable only after its training cutoff, a
+**Not registered in the research yet:** no experiment reads it. The text rules (T1-T9, summarised in
+`docs/DECISIONS.md` section 5) apply before any design does: scores from a model are usable only after its training cutoff, a
 long test needs a point-in-time model or a lexicon method, and news dated inside a holdout window is holdout data.
 
 - **Source:** IBKR's API, the provider's broadtape contract (`BRFG:BRFG_ALL`, security type `NEWS`, exchange `BRFG`), historical headlines

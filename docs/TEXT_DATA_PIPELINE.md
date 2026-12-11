@@ -21,8 +21,8 @@ forward, because that data cannot be rebuilt honestly later (section 3).
 
 ## 2. The research rules this pipeline must respect (decided)
 
-They come from the workspace's method decisions (project document `claude/DECISIONS_2026-12-08_r1_method.md`, section 2,
-T1-T9) and its existing rules. The new chat reads that document first.
+They come from the workspace's method decisions (T1-T9, decided 2026-12-08, summarised in `docs/DECISIONS.md` section 5) and its
+existing rules.
 
 1. **Point in time, for every source.** A design may see an item only after the time it could really have been seen. The
    workspace's rule for news is already written (`docs/DATA_SOURCES.md`, "News or text"): `available_ts` is the publish time
@@ -203,6 +203,10 @@ The workspace never imports this repository; the contract stays the interface.
 
 ## 9. Decisions for Nicolas (phase 0 needs the first three)
 
+*Decided 2026-12-11 (`docs/DECISIONS.md`): forward collection started; IBKR's free Briefing.com feed (BRFG) only, Benzinga not taken;
+headlines and bodies; pulled hourly while IB Gateway is signed in, with a one-time backfill; no live stream. Phase 1 (the model) is
+still open. The list below is the question as it was asked.*
+
 1. **Start forward collection now?** Recommended: yes, historical pulls only, run when Nicolas signs in to IB Gateway for
    downloads (no change to how he works).
 2. **Providers:** the three free ones now; Benzinga (USD 35 a month) only if the probe shows the free ones are too thin.
@@ -214,6 +218,8 @@ The workspace never imports this repository; the contract stays the interface.
 ---
 
 ## 10. How to start the work in a new chat
+
+*Historical: phase 0 is built. Kept as the record of how the work was briefed.*
 
 - Open a new chat in the "Stock Overflow" project. Model: Claude Opus 5.5, effort High (Sonnet 5.5 is enough for phase 0's
   code once the design questions are settled).
