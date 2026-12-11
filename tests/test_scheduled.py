@@ -65,7 +65,7 @@ def add_jobs():
         scheduled.JOB_SPEC_DICT[job_str] = {"label_str": job_str, "script_str": f"scripts/{job_str}.py", "arg_str_list": ["--apply"],
                                             "timeout_seconds_int": timeout_int, "silence_hours_int": silence_value}
     # THE REAL JOBS ARE NOT IN THESE TESTS' SILENCE CHECK (THEY HAVE NO SCRIPT IN THE TEST COPY)
-    for job_str in ("news", "fred", "bars"):
+    for job_str in ("news", "fred", "bars", "dividends"):
         scheduled.JOB_SPEC_DICT[job_str]["silence_hours_int"] = None
 
 JOB_CODE_DICT = {
@@ -137,6 +137,8 @@ def test_failure_alerts(harness_in, install_str_in, backup_str_in):
     # THE REAL BAR JOB: ITS SCRIPT, A LIMIT ABOVE THE STEP SCRIPT'S DOWNLOAD LIMITS, AND A SILENCE LIMIT
     bars_dict = scheduled.JOB_SPEC_DICT["bars"]
     assert bars_dict["script_str"] == "scripts/ingest/run_bar_jobs.py" and bars_dict["timeout_seconds_int"] >= 3 * 25 * 60 and os.path.isfile(f"{REPO_STR}/{bars_dict['script_str']}")
+    dividends_dict = scheduled.JOB_SPEC_DICT["dividends"]
+    assert dividends_dict["arg_str_list"] == ["--ssga-download", "--apply"] and os.path.isfile(f"{REPO_STR}/{dividends_dict['script_str']}")
     passed("a failure mails at once (IB Gateway after two failed runs), reminds every 24 h, says when it works again; the log tail is masked; "
            "the bar job's exit 5 and 2 say what to do")
 

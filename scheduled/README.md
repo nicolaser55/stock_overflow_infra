@@ -3,11 +3,12 @@
 Decided 2026-12-11 (project document `claude/HANDOFF_2026-12-11_infra_phase_c_decided.md`): hourly news while IB Gateway is signed in,
 daily FRED, tasks that run "only when logged on" as nico (no stored password), alerts by e-mail through the bot address, covering failed
 runs, runs that did not happen, and the nightly Windows backup. Added the same day: the IBKR bars (SPY 1-minute, VIX and VIX3M daily and
-1-minute), downloaded and merged once a day at 14:20 Doha, after 06:00 New York all year (a session is settled from then).
+1-minute), downloaded and merged once a day at 14:20 Doha, after 06:00 New York all year (a session is settled from then); and SPY
+dividends, weekly, with State Street's workbook fetched from its fixed address instead of a hand download.
 
 | File | Role |
 |---|---|
-| `install_scheduled.ps1` | makes the installed copy of the clone's current commit, its venv, and registers the five tasks |
+| `install_scheduled.ps1` | makes the installed copy of the clone's current commit, its venv, and registers the six tasks |
 | `../scripts/machine/run_scheduled.py` | what each task starts (in the copy): one job, its checks, its alerts |
 | `../ingest/scheduled.py` | the logic: copy check, time limit, log, state, alerts, silence, backup status |
 | `../scripts/ingest/run_bar_jobs.py` | the bar job: checks the bar folders, then the two downloads and the two merges, one process each |

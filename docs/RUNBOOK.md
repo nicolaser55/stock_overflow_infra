@@ -73,13 +73,14 @@ Task Scheduler runs, as nico and only while nico is signed in, an **installed co
 |---|---|---|
 | `SO ingest news` | every hour at minute 17 | the news collector, `--apply` (50-minute limit) |
 | `SO ingest FRED` | daily at 02:40 | `download_fred_series.py --apply` (20-minute limit) |
+| `SO ingest dividends` | weekly, Saturday 03:10 | `import_spy_dividends.py --ssga-download --apply` (15-minute limit) |
 | `SO ingest bars` | daily at 14:20 (after 06:00 New York all year) | `run_bar_jobs.py`: SPY download, SPY merge, VIX/VIX3M download, VIX/VIX3M merge (90-minute limit) |
 | `SO ingest check` | daily at 09:10, and 10 minutes after sign-in | the silence and backup check only |
 | `SO ingest alert test` | only by hand | a deliberate failure: must send a mail |
 
 Alerts go by e-mail from the bot address: a failed run (at once, then a reminder each day while it fails, then "works again"; IB
 Gateway not reachable, or IBKR not answering, only from the second failed run in a row); a job whose
-last success is too old while nothing is failing (news 26 h, FRED and bars 50 h: the runs are not happening); the nightly Windows backup's
+last success is too old while nothing is failing (news 26 h, FRED and bars 50 h, dividends 15 days: the runs are not happening); the nightly Windows backup's
 `last_status.json` missing, failed or older than 30 h. Every run checks all of these. Nothing runs, and nothing alerts, while nobody is
 signed in: after a reboot, sign in (and sign in to IB Gateway); the check 10 minutes later reports what was missed.
 
@@ -183,13 +184,18 @@ A series that stops wrote nothing; the other one still runs, and the exit code i
 
 ## SPY dividends (State Street, cross-checked against Yahoo Finance)
 
-1. Download "SPDR Historical Distributions" (XLSX) from ssga.com → Resources → SPDR Dividend Distributions.
-2. Dry run, then apply (the script reads Yahoo Finance through yfinance; `--yahoo-file <csv>` reuses an archived cross-check):
+The scheduled task `SO ingest dividends` runs this weekly with `--ssga-download --apply`: the workbook is fetched from State Street's
+fixed address (`ingest/dividends.py`, `SSGA_WORKBOOK_URL_STR`), cross-checked, and new SPY rows are added. By hand, the same with a dry
+run first (the script reads Yahoo Finance through yfinance; `--yahoo-file <csv>` reuses an archived cross-check):
 
 ```powershell
-.\venv-infra\Scripts\python.exe scripts\ingest\import_spy_dividends.py --ssga-file <xlsx>             # dry run
-.\venv-infra\Scripts\python.exe scripts\ingest\import_spy_dividends.py --ssga-file <xlsx> --apply     # publish
+.\venv-infra\Scripts\python.exe scripts\ingest\import_spy_dividends.py --ssga-download                 # dry run, workbook fetched
+.\venv-infra\Scripts\python.exe scripts\ingest\import_spy_dividends.py --ssga-download --apply         # publish
+.\venv-infra\Scripts\python.exe scripts\ingest\import_spy_dividends.py --ssga-file <xlsx> --apply      # a workbook saved by hand
 ```
+
+If the download stops ("HTTP 403", "not an XLSX workbook", "another site"), State Street changed or blocked the address: save the
+workbook by hand from ssga.com → Resources → SPDR Dividend Distributions and use `--ssga-file`, then tell Claude.
 
 A disagreement with Yahoo, or an ex-date Yahoo does not list, stops the run. Settle it from the fund's annual report and add a
 line to `store01_rawzone\_ingest\resolutions\spy_dividends_resolutions.csv` (`ex_date,field,accepted_value,note`), then run again.

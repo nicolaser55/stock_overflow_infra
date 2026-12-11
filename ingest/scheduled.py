@@ -83,6 +83,10 @@ JOB_SPEC_DICT = {
     # STOPS A DOWNLOAD AFTER 25 MINUTES ITSELF AND NEVER STOPS A MERGE, SO THIS LIMIT ONLY ENDS A MERGE THAT HANGS (ITS JOURNAL THEN STOPS THE NEXT RUN)
     "bars": {"label_str": "IBKR bars (SPY, VIX, VIX3M)", "script_str": "scripts/ingest/run_bar_jobs.py", "arg_str_list": [],
              "timeout_seconds_int": 90 * 60, "silence_hours_int": 50},
+    # WEEKLY: STATE STREET'S WORKBOOK FETCHED, CROSS-CHECKED AGAINST YAHOO, NEW SPY ROWS ADDED (SPY PAYS QUARTERLY; A WEEK'S DELAY CHANGES NO CLOCK:
+    # A FIRST-SEEN ROW IS AVAILABLE AT ITS EX-DATE OPEN WHENEVER IT IS FETCHED). SILENCE: TWO MISSED WEEKS
+    "dividends": {"label_str": "SPY dividends (State Street)", "script_str": "scripts/ingest/import_spy_dividends.py", "arg_str_list": ["--ssga-download", "--apply"],
+                  "timeout_seconds_int": 15 * 60, "silence_hours_int": 15 * 24},
     # ONLY THE CHECKS (SILENCE, BACKUP, THE COPY): NO SCRIPT
     "check": {"label_str": "silence and backup check", "script_str": "", "arg_str_list": [], "timeout_seconds_int": 0, "silence_hours_int": None},
     # A DELIBERATE FAILURE (THE ALERT TEST): ALWAYS ALERTS, NEVER REMINDS, NOT IN THE SILENCE CHECK

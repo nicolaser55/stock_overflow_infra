@@ -1,7 +1,12 @@
 import os
 import json
+import time
 import shutil
 import io
+import http.client
+import urllib.parse
+import urllib.request
+import urllib.error
 from datetime import datetime, timezone
 import pandas as pd
 # IMPORT THE CONFIGURATION, THE RUN RECORDS, THE NYSE CALENDAR AND THE RAW FILE LISTING
@@ -15,7 +20,8 @@ from ingest.fred import write_union_verified
 SPY Dividends (State Street primary, Yahoo Finance cross-check), published append-only with their availability time
 
 Inputs:
-    - State Street's "SPDR Historical Distributions" workbook (ssga.com, SPDR Dividend Distributions page, XLSX), downloaded by hand;
+    - State Street's "SPDR Historical Distributions" workbook (ssga.com, SPDR Dividend Distributions page, XLSX), fetched from its fixed
+      address SSGA_WORKBOOK_URL_STR (--ssga-download: the weekly scheduled run) or given by hand (--ssga-file);
       one sheet, header FUND NAME, TICKER, CUSIP, EX-DATE, RECORD DATE, PAYABLE DATE, DIVIDEND ($), ..., every cell text (MM/DD/YYYY,
       amounts with 6 decimals). Only SPY rows with an ex-date from 2005-01-01 up to today (New York) are used.
     - Yahoo Finance's dividend history of SPY (ex-date and amount, rounded by Yahoo to 3 decimals), fetched with yfinance and kept as a CSV (ex_date, amount_usd);
@@ -47,6 +53,11 @@ FIRST_EX_DATE_STR = "2005-01-01"
 SSGA_HEADER_DICT = {"ticker": "TICKER", "ex_date": "EX-DATE", "record_date": "RECORD DATE", "pay_date": "PAYABLE DATE", "amount": "DIVIDEND ($)",
                     "frequency": "FREQUENCY"}
 TICKER_STR = "SPY"
+# DEFINE STATE STREET'S FIXED ADDRESS OF THE WORKBOOK (GIVEN BY NICOLAS 2026-12-11), THE LARGEST BODY ACCEPTED, THE TIMEOUT AND THE RETRIES
+SSGA_WORKBOOK_URL_STR = "https://www.ssga.com/us/en/individual/library-content/products/fund-data/etfs/us/spdr-etf-historical-distributions.xlsx"
+SSGA_MAX_BYTES_INT = 50 * 1024 * 1024
+SSGA_TIMEOUT_SECONDS = 60
+SSGA_RETRY_WAIT_SECONDS_LIST = [20, 60]
 # DEFINE THE CROSS-CHECK FILE COLUMNS (YAHOO FINANCE THROUGH yfinance)
 CROSSCHECK_COLUMN_STR_LIST = ["ex_date", "amount_usd"]
 # DEFINE THE RESOLUTIONS FILE (IN THE QUARANTINE) AND ITS COLUMNS
@@ -110,6 +121,63 @@ def read_ssga_pdf(file_path_str_in):
     except ValueError:
         raise DividendError("State Street workbook: a SPY date is not MM/DD/YYYY.") from None
     return ssga_pdf.sort_values("ex_date").reset_index(drop=True)
+
+# FUNCTION: DOWNLOAD STATE STREET'S WORKBOOK (THE BODY AS RECEIVED)
+def get_ssga_workbook_bytes(url_str_in=SSGA_WORKBOOK_URL_STR, timeout_int_in=SSGA_TIMEOUT_SECONDS):
+    """
+    Returns:
+        bytes: The response body
+
+    Raises:
+        DividendError: After the retries (a network error, a busy server), or at once for a refused request (4xx other than 429)
+    """
+    request = urllib.request.Request(url_str_in, headers={"User-Agent": "stock_overflow_infra"})
+    for wait_seconds in [*SSGA_RETRY_WAIT_SECONDS_LIST, None]:
+        try:
+            with urllib.request.urlopen(request, timeout=timeout_int_in) as response:
+                body_bytes = response.read(SSGA_MAX_BYTES_INT + 1)
+                final_host_str = urllib.parse.urlparse(response.geturl()).hostname or ""
+            if not (final_host_str == "ssga.com" or final_host_str.endswith(".ssga.com")):
+                raise DividendError(f"State Street's workbook address now leads to another site ({final_host_str or 'unknown'}); nothing read.")
+            return body_bytes
+        except urllib.error.HTTPError as error:
+            ssga_error = DividendError(f"State Street answered HTTP {error.code} for the workbook.")
+            if error.code != 429 and error.code < 500:
+                raise ssga_error from None
+        except urllib.error.URLError as error:
+            ssga_error = DividendError(f"State Street could not be reached ({type(error.reason).__name__}).")
+        except (OSError, http.client.HTTPException) as error:
+            ssga_error = DividendError(f"State Street's answer was cut off ({type(error).__name__}).")
+        if wait_seconds is None:
+            raise ssga_error from None
+        time.sleep(wait_seconds)
+
+# FUNCTION: DOWNLOAD THE WORKBOOK INTO A FOLDER AND CHECK THAT IT IS ONE
+def fetch_ssga_workbook_str(folder_str_in, getter_in=None):
+    """
+    Args:
+        folder_str_in (str): Folder for the downloaded file (a temporary one: an --apply run keeps its own copy in the downloads archive)
+        getter_in (callable | None): Returns the body (tests); default get_ssga_workbook_bytes
+
+    Returns:
+        str: Path of the workbook, ready for read_ssga_pdf
+
+    Raises:
+        DividendError: When the body is empty, too large, or not an XLSX (an error page, a sign-in page)
+    """
+    body_bytes = (getter_in or get_ssga_workbook_bytes)()
+    if not body_bytes:
+        raise DividendError("State Street's workbook download was empty.")
+    if len(body_bytes) > SSGA_MAX_BYTES_INT:
+        raise DividendError(f"State Street's workbook download is larger than {SSGA_MAX_BYTES_INT // (1024 * 1024)} MB; nothing read.")
+    # AN XLSX IS A ZIP FILE: IT STARTS WITH "PK\x03\x04"
+    if not body_bytes.startswith(b"PK\x03\x04"):
+        raise DividendError("State Street's download is not an XLSX workbook (an error or sign-in page?); nothing read.")
+    os.makedirs(folder_str_in, exist_ok=True)
+    file_path_str = os.path.join(folder_str_in, "ssga_historical_distributions.xlsx")
+    with open(file_path_str, "wb") as file:
+        file.write(body_bytes)
+    return file_path_str
 
 # FUNCTION: GET YAHOO FINANCE'S DIVIDEND HISTORY OF SPY AS CSV BYTES (ex_date, amount_usd)
 def get_yahoo_bytes():

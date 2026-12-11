@@ -237,6 +237,53 @@ def test_script():
     assert result.returncode == 1 and "missing columns" in result.stdout, result.stdout + result.stderr
     passed("script: dry run with a saved cross-check file; a workbook with missing columns stops cleanly")
 
+# TEST: THE WORKBOOK DOWNLOAD (A LOCAL WEB SERVER STANDS IN FOR STATE STREET; NO REAL NETWORK)
+def test_download():
+    import threading
+    import http.server
+    workbook_path_str = f"{TEST_ROOT_PATH_STR}served.xlsx"
+    write_ssga_file(SPY_ROW_LIST, workbook_path_str)
+    workbook_bytes = open(workbook_path_str, "rb").read()
+    # THE BODY IS CHECKED BEFORE IT IS READ: A WORKBOOK IS KEPT AND READS AS ONE; AN ERROR PAGE, AN EMPTY BODY OR A HUGE ONE STOPS
+    folder_str = tempfile.mkdtemp(prefix="so_ssga_test_")
+    path_str = dividends.fetch_ssga_workbook_str(folder_str, getter_in=lambda: workbook_bytes)
+    assert open(path_str, "rb").read() == workbook_bytes and len(dividends.read_ssga_pdf(path_str)) == len(SPY_ROW_LIST)
+    for body_bytes, text_str in [(b"<html>Access Denied</html>", "not an XLSX"), (b"", "empty"),
+                                 (b"PK\x03\x04" + b"0" * (dividends.SSGA_MAX_BYTES_INT + 1), "larger than")]:
+        try:
+            dividends.fetch_ssga_workbook_str(folder_str, getter_in=lambda: body_bytes)
+            raise AssertionError(f"accepted a body that is {text_str}")
+        except dividends.DividendError as error:
+            assert text_str in str(error), str(error)
+    # THE REAL GETTER: A REFUSED REQUEST STOPS AT ONCE WITH ITS CODE; AN ADDRESS THAT ENDS OUTSIDE ssga.com IS REFUSED
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/missing.xlsx":
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(workbook_bytes)))
+            self.end_headers()
+            self.wfile.write(workbook_bytes)
+        def log_message(self, *args):
+            pass
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base_str = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        for url_str, text_str in [(f"{base_str}/missing.xlsx", "HTTP 404"), (f"{base_str}/workbook.xlsx", "another site")]:
+            try:
+                dividends.get_ssga_workbook_bytes(url_str, timeout_int_in=10)
+                raise AssertionError(f"{url_str} was accepted")
+            except dividends.DividendError as error:
+                assert text_str in str(error), str(error)
+    finally:
+        server.shutdown()
+    # THE ADDRESS IS STATE STREET'S, OVER HTTPS
+    assert dividends.SSGA_WORKBOOK_URL_STR.startswith("https://www.ssga.com/") and dividends.SSGA_WORKBOOK_URL_STR.endswith(".xlsx")
+    passed("download: a workbook is kept and read; an error page, an empty or a huge body, a refused request or another site stops the run")
+
 # RUN THE TESTS
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
@@ -247,4 +294,5 @@ if __name__ == "__main__":
     test_missing_close()
     test_publish()
     test_script()
+    test_download()
     print("\nAll dividend tests passed ✅")
