@@ -75,12 +75,13 @@ Task Scheduler runs, as nico and only while nico is signed in, an **installed co
 | `SO ingest FRED` | daily at 02:40 | `download_fred_series.py --apply` (20-minute limit) |
 | `SO ingest dividends` | weekly, Saturday 03:10 | `import_spy_dividends.py --ssga-download --apply` (15-minute limit) |
 | `SO ingest bars` | daily at 14:20 (after 06:00 New York all year) | `run_bar_jobs.py`: SPY download, SPY merge, VIX/VIX3M download, VIX/VIX3M merge (90-minute limit) |
+| `SO ingest EODHD` | daily at 15:10 (after 06:00 New York all year) | `download_eodhd_us.py --apply --max-minutes 50` (75-minute limit) |
 | `SO ingest check` | daily at 09:10, and 10 minutes after sign-in | the silence and backup check only |
 | `SO ingest alert test` | only by hand | a deliberate failure: must send a mail |
 
 Alerts go by e-mail from the bot address: a failed run (at once, then a reminder each day while it fails, then "works again"; IB
 Gateway not reachable, or IBKR not answering, only from the second failed run in a row); a job whose
-last success is too old while nothing is failing (news 26 h, FRED and bars 50 h, dividends 15 days: the runs are not happening); the nightly Windows backup's
+last success is too old while nothing is failing (news 26 h, FRED, bars and EODHD 50 h, dividends 15 days: the runs are not happening); the nightly Windows backup's
 `last_status.json` missing, failed or older than 30 h. Every run checks all of these. Nothing runs, and nothing alerts, while nobody is
 signed in: after a reboot, sign in (and sign in to IB Gateway); the check 10 minutes later reports what was missed.
 
@@ -181,6 +182,33 @@ for one of them):
 ```
 
 A series that stops wrote nothing; the other one still runs, and the exit code is 1. The summary is counts only.
+
+## US stocks (EODHD: symbols, daily bars, splits, dividends)
+
+One time per machine, store the EODHD API token (eodhd.com, Settings) in Windows Credential Manager (input hidden; keep your own copy in
+Enpass):
+
+```powershell
+.\venv-infra\Scripts\python.exe scripts\machine\store_eodhd_key.py
+.\venv-infra\Scripts\python.exe scripts\machine\store_eodhd_key.py --check
+```
+
+Then a dry run (about 310 calls: the two symbol lists, one bulk session, 3 symbols; nothing written), and the first real run, which fixes the
+bulk start and starts the backfill of every listed and delisted common stock (3 calls each). It stops by itself before the day's
+100,000 calls run out (`CALL_RESERVE_INT` kept) and prints how many symbols are left:
+
+```powershell
+.\venv-infra\Scripts\python.exe scripts\ingest\download_eodhd_us.py                # dry run: counts only
+.\venv-infra\Scripts\python.exe scripts\ingest\download_eodhd_us.py --apply        # first run: about 2 hours, up to ~98,000 calls
+```
+
+After that the scheduled task `SO ingest EODHD` runs it daily: the new session (about 310 calls), then the rest of the backfill for up to 50
+minutes. The backfill is done when the summary shows `symbol_left_int: 0`; EODHD's counter resets at 00:00 GMT (03:00 Doha), so a manual
+`--apply` the next evening finishes it sooner. A run that stops (network, EODHD down) loses nothing: every symbol and session is logged only once
+written, and the next run goes on. `HTTP 401/402/403` means the token or the plan: check `store_eodhd_key.py --check` and the subscription.
+
+What is where: `store01_rawzone\eodhd_us\` (published, `DATA_CONTRACT.md` version 5), `eodhd_us_staging\` (`backfill_log.csv`,
+`bulk_log.csv`, `state.json` with the bulk start), `_ingest\downloads\eodhd_us\<run id>\` (every answer as received, with `SHA256SUMS.txt`).
 
 ## SPY dividends (State Street, cross-checked against Yahoo Finance)
 

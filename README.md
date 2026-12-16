@@ -4,9 +4,10 @@ Machine-side code of the Stock Overflow project:
 - **`ingest/`** downloads market data from IBKR (SPY 1-minute bars; VIX and VIX3M daily and 1-minute bars), checks it and adds
   it to the project's complete data tree, the quarantine. It also brings in two Treasury rates (FRED DTB3 and DGS10) with every
   first release and revision, SPY dividends (State Street, cross-checked against Yahoo Finance), and IBKR news (Briefing.com
-  headlines and article bodies, add-only, with the time each item was first seen).
+  headlines and article bodies, add-only, with the time each item was first seen). It also downloads every US common stock, listed and
+  delisted, from EODHD: symbol lists, daily bars from 2000, splits and dividends (append-only, with the time each row became public).
 - **`scheduled/`** runs every source unattended through Task Scheduler, as nico while signed in, from an installed copy of one
-  commit: news hourly, FRED daily, the SPY, VIX and VIX3M bars daily (download and merge), SPY dividends weekly. It e-mails on a
+  commit: news hourly, FRED daily, the SPY, VIX and VIX3M bars daily (download and merge), EODHD US stocks daily, SPY dividends weekly. It e-mails on a
   failed run, on silence, and on a failed nightly backup. See [`scheduled/README.md`](scheduled/README.md).
 - **`backup/`** backs up the quarantine and the research records to the NAS every night (restic over SFTP, encrypted, run as
   SYSTEM from a volume snapshot), and tests restores. See [`backup/README.md`](backup/README.md).
@@ -89,6 +90,9 @@ has the full sequence, with the steps that follow in the research workspace.
 **Treasury rates (FRED DTB3 and DGS10):** store the API key once with `scripts\machine\store_fred_key.py`, then
 `scripts\ingest\download_fred_series.py` (dry run) and `--apply`. No IB Gateway needed.
 
+**US stocks (EODHD):** store the token once with `scripts\machine\store_eodhd_key.py`, then `scripts\ingest\download_eodhd_us.py` (dry run)
+and `--apply` ([`docs/RUNBOOK.md`](docs/RUNBOOK.md), "US stocks"). No IB Gateway needed.
+
 **SPY dividends:** `scripts\ingest\import_spy_dividends.py --ssga-download` (dry run; the workbook is fetched from State Street)
 and `--apply`, or `--ssga-file <xlsx>` for a workbook saved by hand ([`docs/RUNBOOK.md`](docs/RUNBOOK.md)).
 
@@ -107,7 +111,7 @@ ibapi layout), the repository guard, and gitleaks. It never runs the real ibapi:
 ```
 ingest/              the package (see ingest/__init__.py)
 scripts/ingest/      command-line tools (dry run by default for every tool that changes raw files)
-scripts/machine/     machine helpers: FRED key and alert mail into Credential Manager, git hooks, run_scheduled.py (what each task starts)
+scripts/machine/     machine helpers: FRED key, EODHD token and alert mail into Credential Manager, git hooks, run_scheduled.py (what each task starts)
 scheduled/           installs the scheduled copy and its tasks; how alerts work
 backup/              the nightly NAS backup and its restore test
 vm_status/ vm_host/ vm_share/   the host side of the Linux VM so-vm: update facts, start/stop, the read-only raw share

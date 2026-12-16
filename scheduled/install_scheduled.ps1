@@ -5,23 +5,25 @@
 
 .DESCRIPTION
     Before it: the clone is clean (nothing uncommitted) and on main, config\local.toml exists, the alert mail settings are stored
-    (scripts\machine\store_alert_mail.py) and the FRED key too (scripts\machine\store_fred_key.py), in this account's Credential Manager.
+    (scripts\machine\store_alert_mail.py), the FRED key (scripts\machine\store_fred_key.py) and the EODHD token (scripts\machine\store_eodhd_key.py),
+    in this account's Credential Manager.
     It then:
       1. disables the existing "SO ingest" tasks while it works (so none starts half-way);
       2. creates the venv <InstallDir>\venv with setup_venv.py --no-project (requirements and ibapi only; the package is NOT installed in it),
          only when it is missing, when requirements\infra_requirements.txt changed, or with -RebuildVenv;
       3. exports the commit (git archive HEAD) into <InstallDir>\app, with a copy of config\local.toml, replacing the previous copy;
       4. records the copy (app\INSTALLED.json: commit, tree, every file's SHA-256) and checks that the venv imports ingest from app\;
-      5. registers six tasks as this account, "only when logged on", limited rights, running <InstallDir>\venv\Scripts\pythonw.exe -I
+      5. registers seven tasks as this account, "only when logged on", limited rights, running <InstallDir>\venv\Scripts\pythonw.exe -I
          app\scripts\machine\run_scheduled.py --job <job> (no console window), and reads them back:
             SO ingest news        every hour at minute -NewsMinute      (time limit 1 h)
             SO ingest FRED        daily at -FredAt (this machine's time) (time limit 30 min)
             SO ingest bars        daily at -BarsAt (this machine's time; after 06:00 New York all year) (time limit 100 min)
+            SO ingest EODHD       daily at -EodhdAt (this machine's time; after 06:00 New York all year) (time limit 80 min)
             SO ingest dividends   weekly on -DividendsDay at -DividendsAt (this machine's time) (time limit 20 min)
             SO ingest check       daily at -CheckAt, and 10 minutes after this account signs in (time limit 15 min)
             SO ingest alert test  no schedule: Start-ScheduledTask -TaskName 'SO ingest alert test' must send a failure mail
     State and logs stay in <InstallDir>\state and <InstallDir>\logs across updates. Run it again after every change that should reach the
-    scheduled runs (a scheduled run never runs the clone). -Uninstall removes the six tasks and keeps the folder.
+    scheduled runs (a scheduled run never runs the clone). -Uninstall removes the seven tasks and keeps the folder.
 
 .EXAMPLE
     .\scheduled\install_scheduled.ps1            # dry run: what would be done
@@ -32,6 +34,7 @@ param(
     [ValidateRange(0, 59)][int]$NewsMinute = 17,
     [string]$FredAt = '02:40',
     [string]$BarsAt = '14:20',
+    [string]$EodhdAt = '15:10',
     [ValidateSet('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')][string]$DividendsDay = 'Saturday',
     [string]$DividendsAt = '03:10',
     [string]$CheckAt = '09:10',
@@ -41,7 +44,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $Repo = Split-Path -Parent $PSScriptRoot
-$TaskList = @('SO ingest news', 'SO ingest FRED', 'SO ingest bars', 'SO ingest dividends', 'SO ingest check', 'SO ingest alert test')
+$TaskList = @('SO ingest news', 'SO ingest FRED', 'SO ingest bars', 'SO ingest EODHD', 'SO ingest dividends', 'SO ingest check', 'SO ingest alert test')
 $User = "$env:USERDOMAIN\$env:USERNAME"
 
 # UNINSTALL
@@ -67,7 +70,7 @@ if ($Branch -ne 'main') { Write-Host "STOP: the clone is on '$Branch', not main"
 $Commit = "$(git -C $Repo rev-parse HEAD)".Trim()
 $Tree = "$(git -C $Repo rev-parse 'HEAD^{tree}')".Trim()
 if ($Commit -notmatch '^[0-9a-f]{40}$' -or $Tree -notmatch '^[0-9a-f]{40}$') { Write-Host "STOP: could not read the commit and tree"; exit 1 }
-foreach ($At in @($FredAt, $BarsAt, $DividendsAt, $CheckAt)) { if ($At -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { Write-Host "STOP: '$At' is not a time written HH:mm"; exit 1 } }
+foreach ($At in @($FredAt, $BarsAt, $EodhdAt, $DividendsAt, $CheckAt)) { if ($At -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { Write-Host "STOP: '$At' is not a time written HH:mm"; exit 1 } }
 foreach ($Name in $TaskList) {
     $Task = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
     if ($Task -and $Task.State -eq 'Running') { Write-Host "STOP: '$Name' is running now; try again when it has finished"; exit 1 }
@@ -91,6 +94,7 @@ Write-Host "  tasks as $User, only when logged on, limited rights, running $Venv
 Write-Host "    SO ingest news        every hour at minute $NewsMinute (first at $($NewsStart.ToString('HH:mm')))"
 Write-Host "    SO ingest FRED        daily at $FredAt"
 Write-Host "    SO ingest bars        daily at $BarsAt"
+Write-Host "    SO ingest EODHD       daily at $EodhdAt"
 Write-Host "    SO ingest dividends   weekly on $DividendsDay at $DividendsAt"
 Write-Host "    SO ingest check       daily at $CheckAt, and 10 minutes after sign-in"
 Write-Host "    SO ingest alert test  on demand only"
@@ -147,6 +151,7 @@ $Rep = (Get-ScheduledTask -TaskName 'SO ingest news').Triggers[0].Repetition
 if ($Rep.Interval -ne 'PT1H' -or -not [string]::IsNullOrEmpty($Rep.Duration)) { Write-Host "STOP: the news task repeats every '$($Rep.Interval)' for '$($Rep.Duration)'; expected PT1H without end"; exit 1 }
 Register-SoTask 'SO ingest FRED' 'fred' (New-ScheduledTaskTrigger -Daily -At $FredAt) 30 'FRED DTB3 and DGS10, daily'
 Register-SoTask 'SO ingest bars' 'bars' (New-ScheduledTaskTrigger -Daily -At $BarsAt) 100 'IBKR bars SPY, VIX, VIX3M: download and merge, daily'
+Register-SoTask 'SO ingest EODHD' 'eodhd' (New-ScheduledTaskTrigger -Daily -At $EodhdAt) 80 'EODHD US stocks: symbols, bars, splits, dividends, daily'
 Register-SoTask 'SO ingest dividends' 'dividends' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek $DividendsDay -At $DividendsAt) 20 'SPY dividends from State Street, weekly'
 $LogonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $User
 $LogonTrigger.Delay = 'PT10M'

@@ -1,6 +1,8 @@
 # Data contract: what this repository writes for `stock_overflow_workspace`
 
-**Contract version 4 (2026-12-11): version 3 plus IBKR news (Briefing.com BRFG headlines and article bodies, `ibkr_news/`), which the
+**Contract version 5 (2026-12-16): version 4 plus EODHD US stocks (`eodhd_us/`: symbol lists, daily bars, splits, dividends of every US
+common stock, listed and delisted), for the v2 research (the monthly cross-sectional universe). Nothing of version 4 changed for a reader.
+Version 4 (2026-12-11): version 3 plus IBKR news (Briefing.com BRFG headlines and article bodies, `ibkr_news/`), which the
 research does not read yet (it must be registered there first, text rules T1-T9). Nothing of version 3 changed for a reader.
 Version 3 (2026-12-11): version 2 plus the 10-year Treasury yield (DGS10), which the research does not read yet (it must be
 registered there first). Nothing of version 2 changed for a reader. Version 2 (2026-11-08): version 1 plus the 3-month T-bill rate (DTB3)
@@ -41,6 +43,13 @@ read, as no merge step touches their files), or while `print_dates_before` is no
 ├── ibkr_news/headlines/news_headlines_YYYYMMDD.jsonl   IBKR news headlines, one file per New York date of first_seen_ts (version 4)
 ├── ibkr_news/bodies/news_bodies_YYYYMMDD.jsonl         their article bodies, one file per New York date of body_first_seen_ts (version 4)
 ├── ibkr_news_staging/                   news pulls not yet merged, merged/ (every pull as received), body_failures.json
+├── eodhd_us/symbols/eodhd_us_symbols.csv          EODHD US common stocks, listed and delisted, every change (version 5)
+├── eodhd_us/bars_backfill/eodhd_bars_<SYMBOL>.csv  one file per symbol: its sessions before the bulk start (version 5)
+├── eodhd_us/bars_daily/eodhd_bars_YYYYMMDD.csv     one file per session from the bulk start on, every symbol (version 5)
+├── eodhd_us/splits/eodhd_us_splits.csv             splits (version 5)
+├── eodhd_us/dividends/eodhd_us_dividends.csv       dividends (version 5)
+├── eodhd_us_staging/                    backfill_log.csv, bulk_log.csv, state.json (the bulk start)
+├── eodhd_us_backup_latest/              the symbols, splits and dividends files before their last change
 └── _ingest/                             ingest records: runs/<run id>.json (manifests), locks/<name>.lock, pending/ (journals of merge steps in progress),
                                          downloads/<source>/<run id>/ (responses as downloaded),
                                          resolutions/ (Nicolas's decisions on source disagreements)
@@ -234,3 +243,71 @@ long test needs a point-in-time model or a lexicon method, and news dated inside
 - Pages overlap by 6 hours; a page that does not reach back to the previous page's oldest item is counted as a gap, and the run ends
   `finished_with_problems` (exit code 2), as does a pull stopped by its page limit or an item with an unreadable time.
 - Output and manifests hold counts only: never a headline, a body, an IBKR error text or a date.
+
+## `eodhd_us/`: US common stocks from EODHD, listed and delisted (version 5)
+
+**For the v2 research** (the monthly universe of the most traded US stocks, decided 2026-12-16). Not read by `stock_overflow_workspace`
+(archived). A reader takes every `*.csv` directly in a folder, never sub-folders (`tests/contract_reader.py`, `read_eodhd_bars_like_research_pdf`).
+
+- **Source:** EODHD "EOD Historical Data - All World" (eodhd.com, USD 19.99 a month), symbols of type `common_stock` on exchange `US`
+  (EODHD's US code covers NYSE, NASDAQ, NYSE American, NYSE Arca, BATS and the OTC markets). Bars from 2000-01-01 (EODHD's delisted US history
+  starts mostly in 2000). EODHD's prices are consolidated regular-session prices.
+- **Collection:** `scripts/ingest/download_eodhd_us.py --apply`, daily after 06:00 New York (scheduled tasks). The first `--apply` run fixed
+  the **bulk start** (`eodhd_us_staging/state.json`): the last settled session at that moment. Sessions before it come from one request per
+  symbol (the **backfill**, one or two days of API calls); sessions from it on come from EODHD's whole-market request, one per session.
+  A symbol's session is therefore in exactly one bar file.
+- **Every value is text as EODHD sent it** (JSON numbers kept as written, e.g. `20.50`); an absent value is empty.
+- **Append-only.** A bar file is written once and never changed. The symbols, splits and dividends files only gain rows (written
+  through a temporary file, read back, the previous file kept in `eodhd_us_backup_latest/`). Every answer is kept as received under
+  `_ingest/downloads/eodhd_us/<run id>/` with `SHA256SUMS.txt`.
+
+### `symbols/eodhd_us_symbols.csv`
+
+| Column | Meaning |
+|---|---|
+| `date`, `available_ts` | when the list was received (New York; `date` is its date) |
+| `symbol` | EODHD code without `.US` (e.g. `BRK-B`; a delisted code may carry EODHD's `_old` suffix) |
+| `name`, `exchange`, `type`, `currency`, `isin` | as EODHD lists them (`isin` often empty for delisted names) |
+| `listing_status` | `listed` or `delisted` (which of EODHD's two lists holds it) |
+| `first_seen_ts`, `vintage_kind`, `ingest_run_id` | when received; `first_seen` or `change` (any listed field differs from the symbol's latest row); the run |
+
+The first run's rows describe symbols as EODHD lists them on that day (a delisted symbol's last exchange, not its history). From then on a
+listing, delisting or change appears as a row with its own time.
+
+### Bars: `bars_backfill/eodhd_bars_<SYMBOL>.csv` and `bars_daily/eodhd_bars_YYYYMMDD.csv`
+
+| Column | Meaning |
+|---|---|
+| `date` | New York date of `available_ts` |
+| `available_ts` | `rule_based_backfill`: 06:00 New York on the calendar day after the session (this repository's "settled" rule; an assumption, not a record). `first_seen`: when the bulk answer was received (after 06:00 New York the next day) |
+| `symbol`, `session_date` | the symbol and the NYSE session the bar describes |
+| `open`, `high`, `low`, `close` | **as traded, not adjusted** (eodhd.com/help/methodology) |
+| `adjusted_close` | EODHD's close adjusted for splits and dividends **as of `first_seen_ts`** (it changes at EODHD with every later action) |
+| `volume` | shares, **adjusted by EODHD for the splits known at `first_seen_ts`**. Traded volume of a backfilled row = `volume` divided by the product of the ratios of the symbol's splits with `session_date < ex_date <= first_seen date` |
+| `first_seen_ts`, `vintage_kind`, `ingest_run_id` | when received; `rule_based_backfill` or `first_seen`; the run |
+
+- **Key:** `(symbol, session_date)`, one row each across both folders.
+- **Bulk files hold only symbols of the symbol lists** (common stocks); other codes in EODHD's answer are counted in `bulk_log.csv`, not kept.
+- **Checks:** a duplicate session or an unreadable date rejects the answer (backfill: the symbol is logged `rejected`; bulk: the run stops).
+  **Reported, not judged** (bad ticks are the research's): sessions that are not NYSE sessions, missing or non-positive prices, high below
+  low/open/close, low above open/close, missing or negative volume. Counts per symbol in `backfill_log.csv`, totals in the manifest.
+- **The holdout is not this repository's business:** files hold every session; the research's reader decides what it may see.
+- **Delisting date:** the symbol's last bar (the symbol rows say when EODHD moved it to the delisted list, from the first run on).
+
+### `splits/eodhd_us_splits.csv` and `dividends/eodhd_us_dividends.csv`
+
+| Column | Meaning |
+|---|---|
+| `date` | New York date of `available_ts` |
+| `available_ts` | `first_seen`: the ex-date at **09:30 New York** (the clock of the SPY dividends; assumes the action was public by the ex-date open). `revision`: when received |
+| `symbol`, `ex_date` | the symbol and the ex-date |
+| `split` | splits: EODHD's text, new shares / old shares, e.g. `4.000000/1.000000` |
+| `value`, `unadjusted_value` | dividends: dollars per share; `value` is adjusted for later splits as of `first_seen_ts`, `unadjusted_value` is as declared |
+| `currency`, `declaration_date`, `record_date`, `payment_date`, `period` | dividends: as EODHD gives them (often empty for old rows) |
+| `first_seen_ts`, `vintage_kind`, `ingest_run_id` | when received; `first_seen` or `revision`; the run |
+
+- **Key:** `(symbol, ex_date)`. A later answer with another ratio (splits) or amount (dividends: `unadjusted_value`, else `value`) adds a
+  `revision` row; the earlier row stays. A consumer takes, for each key, the latest row with `available_ts` at or before its decision time.
+  Other dividend fields are not compared. Rows whose ex-date or amount cannot be read are dropped and counted.
+- Splits and dividends come from the backfill (each symbol's whole history) and from each bulk session.
+

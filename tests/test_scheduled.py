@@ -65,7 +65,7 @@ def add_jobs():
         scheduled.JOB_SPEC_DICT[job_str] = {"label_str": job_str, "script_str": f"scripts/{job_str}.py", "arg_str_list": ["--apply"],
                                             "timeout_seconds_int": timeout_int, "silence_hours_int": silence_value}
     # THE REAL JOBS ARE NOT IN THESE TESTS' SILENCE CHECK (THEY HAVE NO SCRIPT IN THE TEST COPY)
-    for job_str in ("news", "fred", "bars", "dividends"):
+    for job_str in ("news", "fred", "bars", "eodhd", "dividends"):
         scheduled.JOB_SPEC_DICT[job_str]["silence_hours_int"] = None
 
 JOB_CODE_DICT = {
