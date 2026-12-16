@@ -14,6 +14,8 @@ daily at 15:10 Doha (`download_eodhd_us.py --apply --max-minutes 50`; the EODHD 
 | `../ingest/scheduled.py` | the logic: copy check, time limit, log, state, alerts, silence, backup status |
 | `../scripts/ingest/run_bar_jobs.py` | the bar job: checks the bar folders, then the two downloads and the two merges, one process each |
 | `../scripts/machine/store_alert_mail.py` | stores the bot address, its app password and the recipient in nico's Credential Manager |
+| `../scripts/machine/store_healthcheck_url.py` | stores a job's healthchecks.io ping link in nico's Credential Manager |
+| `so_health.ps1` | one read-only look: every SO task, each job's last success, the EODHD backfill, the Gateway ports, the executor's STOP file |
 
 **Why a copy.** A task that ran the clone would run whatever branch is checked out there, and the clone's venv installs `ingest` in
 editable mode (it points back to the clone). The copy is `git archive` of one commit in `%LOCALAPPDATA%\so_ingest\app`, with its own venv
@@ -42,3 +44,10 @@ and mail, every day, until a person decides. Bars missed one day are fetched the
 
 **Where things are.** `%LOCALAPPDATA%\so_ingest\logs\` (one log per run, kept 60 days), `state\state.json`, `app\`, `venv\`. The backup status
 file is `<target root>\_backup_logs\last_status.json` unless `backup_status_file` is set in `config\local.toml`.
+
+**The outside health ping (added 2026-12-16).** Everything here runs only while nico is signed in, so a machine that is off, restarting
+or signed out sends no alert at all: silence is detected only by the machine that went silent. healthchecks.io (free Hobbyist plan, 20
+checks) closes that gap from outside: each job whose link is stored calls it after a run that worked, and calls `<link>/fail` when an alert
+could not be sent; healthchecks.io mails when a call is late. A failure that was mailed pings nothing. The most useful check is `check`
+(daily, and at each sign-in): one link that covers the machine being off. Then `eodhd` and `bars` (daily). Links live in Credential
+Manager only (`store_healthcheck_url.py --job <job>`); with no link stored a run just logs "no link stored".

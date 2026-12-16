@@ -33,6 +33,8 @@ class Harness:
         self.now_utc, self.mail_list, self.fail_mail_bool = datetime(2026, 1, 5, 12, 0, tzinfo=timezone.utc), [], False
         scheduled.get_now_utc = lambda: self.now_utc
         scheduled.send_mail_function = self.send
+        self.ping_list = []
+        scheduled.ping_function = lambda job_str, ok_bool: self.ping_list.append((job_str, ok_bool)) or "sent"
     def send(self, subject_str_in, body_str_in):
         if self.fail_mail_bool:
             raise OSError("no network")
@@ -232,6 +234,27 @@ def test_wrapper(harness_in, install_str_in, backup_str_in):
     assert records.get_git_state_dict(app_str) == {"commit_str": "c" * 40, "dirty_bool": False, "installed_bool": True}
     passed("an unsent mail ends with exit 2; the alert test always mails; the script runs its own copy; manifests name the installed commit")
 
+# TEST: THE OUTSIDE HEALTH PING
+def test_healthcheck_ping(harness_in, install_str_in, backup_str_in):
+    app_str = f"{install_str_in}app/"
+    harness_in.ping_list = []
+    # A RUN THAT WORKED PINGS; A FAILURE THAT WAS MAILED DOES NOT; THE ALERT TEST NEVER DOES
+    scheduled.run_scheduled_dict("ok_job", app_str, sys.executable, backup_str_in)
+    scheduled.run_scheduled_dict("fail_job", app_str, sys.executable, backup_str_in)
+    scheduled.run_scheduled_dict("alert_test", app_str, sys.executable, backup_str_in)
+    assert harness_in.ping_list == [("ok_job", True)], harness_in.ping_list
+    # A MAIL THAT COULD NOT BE SENT PINGS /fail: THE OUTSIDE SERVICE IS THEN THE ONLY ONE THAT CAN TELL
+    harness_in.fail_mail_bool = True
+    saved_float, scheduled.MAIL_RETRY_SECONDS = scheduled.MAIL_RETRY_SECONDS, 0
+    harness_in.advance(30)
+    result_dict = scheduled.run_scheduled_dict("fail_job", app_str, sys.executable, backup_str_in)
+    harness_in.fail_mail_bool, scheduled.MAIL_RETRY_SECONDS = False, saved_float
+    assert result_dict["exit_code_int"] == 2 and harness_in.ping_list[-1] == ("fail_job", False), (result_dict, harness_in.ping_list)
+    harness_in.take_subject_list()
+    # NO LINK STORED: THE REAL PING SAYS SO AND RAISES NOTHING
+    assert scheduled.ping_healthcheck_str("no_such_job", True) in ("no link stored",) or scheduled.ping_healthcheck_str("no_such_job", True).startswith("no link read")
+    passed("the health ping follows a run that worked or an unsent mail, never a mailed failure or the alert test")
+
 # TEST: AN UNREADABLE STATE IS KEPT ASIDE
 def test_state(install_str_in):
     state_str = f"{install_str_in}state/state.json"
@@ -256,5 +279,6 @@ if __name__ == "__main__":
     test_silence(harness, install_str, backup_folder_str)
     test_copy(harness, install_str, write_backup_status_str(backup_folder_str, True, harness.now_utc))
     test_wrapper(harness, install_str, write_backup_status_str(backup_folder_str, True, harness.now_utc))
+    test_healthcheck_ping(harness, install_str, write_backup_status_str(backup_folder_str, True, harness.now_utc))
     test_state(install_str)
     print("\nAll scheduled-run tests passed ✅")

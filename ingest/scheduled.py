@@ -7,6 +7,7 @@ import socket
 import hashlib
 import smtplib
 import subprocess
+import urllib.request
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
 # IMPORT THE CONFIGURATION AND THE RUN RECORDS
@@ -38,6 +39,11 @@ One run (scripts/machine/run_scheduled.py --job <job>):
 Nothing runs while nobody is signed in (the tasks run "only when logged on"): after a reboot, the check task alerts at the next sign-in about
 what was missed. A mail that cannot be sent is written in the run's log and makes the run end with exit code 2 (Task Scheduler's last result).
 
+Outside health ping (added 2026-12-16): the tasks run only while nico is signed in, so a machine that is off, restarting or signed out
+sends nothing at all. Each job whose link is stored (scripts/machine/store_healthcheck_url.py; Credential Manager, user
+healthcheck_<job>_url) calls it after a run that worked, and calls <link>/fail when an alert could not be sent. healthchecks.io mails when a
+call does not arrive in time. A failure that was mailed pings nothing (the mail already says it; the missing call says it again later).
+
 Mail: through smtp.gmail.com:465 (TLS) with the bot address and its app password, read from this account's Windows Credential Manager
 (scripts/machine/store_alert_mail.py). Neither is ever written to a file, a log or a manifest. A mail holds counts, durations and run ids only:
 the tail of the run's log is masked again (no date on or after print_dates_before, no account id, no secret).
@@ -57,6 +63,9 @@ SMTP_HOST_STR, SMTP_PORT_INT, SMTP_TIMEOUT_SECONDS = "smtp.gmail.com", 465, 30
 MAIL_ATTEMPT_COUNT, MAIL_RETRY_SECONDS = 3, 20
 # DEFINE THE SUBJECT PREFIX
 SUBJECT_PREFIX_STR = "[SO infra]"
+# DEFINE THE CREDENTIAL MANAGER USER OF A JOB'S HEALTH PING LINK (SAME SERVICE), AND THE PING TIME LIMIT (seconds)
+HEALTHCHECK_USER_FORMAT_STR = "healthcheck_{job}_url"
+HEALTHCHECK_TIMEOUT_SECONDS = 15
 # DEFINE HOW OFTEN AN ALERT THAT STILL HOLDS IS REPEATED (hours)
 REMINDER_HOURS = 24
 # DEFINE HOW LONG RUN LOGS ARE KEPT (days) AND HOW MANY LOG LINES A MAIL QUOTES
@@ -382,6 +391,29 @@ def send_alert_str(subject_str_in, body_str_in):
     except Exception as error:
         return redact_str(f"{type(error).__name__}: {error}")
 
+# FUNCTION: CALL A JOB'S HEALTH PING LINK (TESTS REPLACE ping_function); NEVER RAISES
+def ping_healthcheck_str(job_str_in, ok_bool_in):
+    """
+    Returns:
+        str: "sent", "no link stored", or why the call failed (no link in it)
+    """
+    try:
+        import keyring
+        url_str = (keyring.get_password(KEYRING_SERVICE_STR, HEALTHCHECK_USER_FORMAT_STR.format(job=job_str_in)) or "").strip()
+    except Exception as error:
+        return f"no link read ({type(error).__name__})"
+    if not url_str:
+        return "no link stored"
+    try:
+        with urllib.request.urlopen(url_str.rstrip("/") + ("" if ok_bool_in else "/fail"), timeout=HEALTHCHECK_TIMEOUT_SECONDS) as response:
+            response.read()
+        return "sent"
+    except Exception as error:
+        return f"ping failed ({type(error).__name__})"
+
+# DEFINE THE PING IN USE
+ping_function = ping_healthcheck_str
+
 """
 Silence
 """
@@ -584,6 +616,9 @@ def run_scheduled_dict(job_str_in, app_root_str_in, python_str_in=None, backup_s
     write_json_atomic(state_dict, layout_dict["state_file_str"])
     prune_log_count_int(layout_dict["log_str"], now_utc)
     exit_code_int = 2 if mail_error_list else (0 if outcome_str == "ok" else 1)
+    # 6. THE OUTSIDE HEALTH PING: A RUN THAT WORKED, OR A MAIL THAT COULD NOT BE SENT (THE ALERT TEST PINGS NOTHING)
+    if job_str_in != "alert_test" and (exit_code_int == 0 or mail_error_list):
+        log(f"health ping ({'ok' if exit_code_int == 0 else 'fail'}): {ping_function(job_str_in, exit_code_int == 0)}")
     log(f"run ends, exit code {exit_code_int}")
     return {"exit_code_int": exit_code_int, "outcome_str": outcome_str, "run_id_str": run_id_str, "log_path_str": log_path_str,
             "alert_list": alert_list, "mail_error_list": mail_error_list}
