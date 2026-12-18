@@ -244,13 +244,19 @@ def get_calls_left_int(getter_in):
         getter_in (callable): (endpoint, query dict) -> (status, bytes)
 
     Returns:
-        int: dailyRateLimit minus apiRequests of the User API
+        int: dailyRateLimit minus apiRequests of the User API. EODHD resets its counter at 00:00 GMT but shows the reset only after the
+             first counted request of the new day (eodhd.com/help/limits), and the User API does not count: a counter whose apiRequestsDate
+             is not today (GMT) belongs to an earlier day, so nothing has been used today. Callers ask after a counted request anyway.
     """
     status_int, user_dict, _ = get_json(getter_in, "user", {})
     try:
-        return int(user_dict["dailyRateLimit"]) - int(user_dict["apiRequests"])
+        limit_int, used_int = int(user_dict["dailyRateLimit"]), int(user_dict["apiRequests"])
     except (TypeError, KeyError, ValueError):
         raise EodhdError(f"EODHD user answer (HTTP {status_int}) has no call counts.") from None
+    used_date_str = str(user_dict.get("apiRequestsDate") or "")[:10]
+    if used_date_str and used_date_str < datetime.now(timezone.utc).strftime("%Y-%m-%d"):
+        used_int = 0
+    return limit_int - used_int
 
 """
 Clocks and text
@@ -503,6 +509,9 @@ def get_split_move_tuple(bar_pdf_in, split_pdf_in):
     for ex_date_str, ratio_float in zip(split_pdf_in["ex_date"], ratio_series):
         before_series = close_series[close_series.index < ex_date_str]
         if before_series.empty or ex_date_str not in close_series.index or not ratio_float or pd.isna(ratio_float) or abs(ratio_float - 1) < 0.2:
+            continue
+        # A ZERO OR MISSING CLOSE CANNOT BE CHECKED (NO DIVISION BY ZERO)
+        if not (before_series.iloc[-1] > 0 and close_series[ex_date_str] > 0):
             continue
         checked_int += 1
         observed_float = before_series.iloc[-1] / close_series[ex_date_str]
@@ -878,14 +887,13 @@ class EodhdRun:
         """
         start_float = time.monotonic()
         deadline_float = start_float + 60 * max_minutes_float_in if max_minutes_float_in else float("inf")
+        # 1. SYMBOLS (TWO COUNTED REQUESTS: THEY ALSO MAKE EODHD SHOW TODAY'S COUNTER, SO THE CALLS LEFT ARE ASKED ONLY AFTER THEM)
+        symbol_pdf = self.run_symbols()
         calls_left_int = get_calls_left_int(self.getter)
         budget_int = calls_left_int - CALL_RESERVE_INT
         if max_calls_int_in is not None:
-            budget_int = min(budget_int, max_calls_int_in)
+            budget_int = min(budget_int, max_calls_int_in - 2)
         self.summary_dict["calls_left_at_start_int"] = calls_left_int
-        # 1. SYMBOLS
-        symbol_pdf = self.run_symbols()
-        budget_int -= 2
         # 2. BULK SESSIONS
         now_ny_ts = self.now_function()
         bulk_start_str = self.get_bulk_start_str(now_ny_ts)

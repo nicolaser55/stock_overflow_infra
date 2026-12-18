@@ -66,6 +66,8 @@ class FakeApi:
         self.bulk_session_str = None
         self.fail_symbol_set = set()
         self.refuse_bool = False
+        # EODHD'S COUNTER: YESTERDAY'S COUNT AND DATE ARE SHOWN UNTIL THE FIRST COUNTED REQUEST OF THE DAY (THE USER API DOES NOT COUNT)
+        self.stale_count_int = None
 
     def __call__(self, endpoint_str_in, query_dict_in):
         assert "api_token" not in query_dict_in and "fmt" not in query_dict_in, query_dict_in
@@ -73,7 +75,10 @@ class FakeApi:
         if self.refuse_bool and endpoint_str_in != "user":
             raise eodhd.EodhdAccessError("EODHD refused the request (HTTP 401): check the token and the plan.")
         if endpoint_str_in == "user":
+            if self.stale_count_int is not None:
+                return 200, json.dumps({"dailyRateLimit": 100000, "apiRequests": self.stale_count_int, "apiRequestsDate": "2000-01-03"}).encode()
             return 200, json.dumps({"dailyRateLimit": 100000, "apiRequests": self.calls_used_int}).encode()
+        self.stale_count_int = None
         if endpoint_str_in == "exchange-symbol-list/US":
             assert query_dict_in["type"] == "common_stock"
             self.calls_used_int += 1
@@ -238,6 +243,15 @@ def test_budget_and_resume():
         assert summary_dict["backfill_dict"]["outcome_count_dict"] == {} and summary_dict["backfill_dict"]["symbol_left_int"] == 3, summary_dict
     finally:
         eodhd.BACKFILL_CHUNK_INT = chunk_int
+    # A NEW GMT DAY: BEFORE ANY COUNTED REQUEST EODHD STILL SHOWS YESTERDAY'S 97,000 CALLS; THE RUN MUST USE TODAY'S FULL QUOTA
+    api3, rawzone3_str = FakeApi(), new_rawzone_str()
+    api3.stale_count_int = 97000
+    summary_dict = run_once(api3, rawzone3_str, "2024-07-10 10:00:00")
+    assert summary_dict["calls_left_at_start_int"] > 90000 and summary_dict["backfill_dict"]["outcome_count_dict"] == {"ok": 3}, summary_dict
+    assert summary_dict["bulk_dict"]["session_count_int"] == 1, summary_dict
+    # THE SAME STALE COUNTER WITHOUT A DATE IS STILL RIGHT, BECAUSE THE CALLS LEFT ARE ASKED AFTER THE SYMBOL LISTS
+    calls_list = [call[0] for call in api3.call_list]
+    assert calls_list[:3] == ["exchange-symbol-list/US", "exchange-symbol-list/US", "user"], calls_list[:3]
     passed("the call budget and the time limit stop the backfill between chunks; the next run resumes; the bulk start never moves")
 
 # TEST: A DRY RUN WRITES NOTHING AND FETCHES AT MOST ONE BULK SESSION AND THE SAMPLE
@@ -338,6 +352,8 @@ def test_rules():
     assert eodhd.get_split_move_tuple(bar_pdf, split_pdf) == (1, 1)
     bar_pdf.loc[0, "close"] = "51"
     assert eodhd.get_split_move_tuple(bar_pdf, split_pdf) == (1, 0)
+    bar_pdf.loc[1, "close"] = "0"
+    assert eodhd.get_split_move_tuple(bar_pdf, split_pdf) == (0, 0)
     passed("rules: file names, case collisions, bar checks (blocking and reported), split ratios compared as numbers, unreadable actions counted")
 
 # TEST: THE REAL GETTER: RETRIES, A 404 IS AN ANSWER, A REFUSAL STOPS, NO TOKEN IN ANY MESSAGE
