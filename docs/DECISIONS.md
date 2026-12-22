@@ -100,7 +100,7 @@ None of these affects the scheduled runs. Each is kept here so that it is not re
 | R9 | The append-only check compares value and kind, not `available_ts`: a changed clock rule would not be reported for published rows. | Add a "recomputed clock differs" count when a clock rule next changes. |
 | R10 | CI actions are pinned by tag, not commit SHA. | Pin by SHA if an agent ever gets push rights here. |
 | R11 | `pip install` without hashes. | Add a hash-locked requirements file before agents build environments. |
-| R12 | No branch protection on `main`. | Not needed while one person pushes; turn on before any agent pushes. |
+| R12 | No branch protection on `main`. | Accepted (2026-12-22): Claude Code pushes to `main` too, but Nicolas approves each push (`AGENTS.md`). Turn it on before any agent pushes without that approval. |
 | R13 | Old commit messages start with a byte-order mark. | Cosmetic; the public history is not rewritten. |
 
 ---
