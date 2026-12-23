@@ -1,6 +1,6 @@
 # AGENTS.md: rules for coding agents in stock_overflow_infra
 
-This repository downloads market data (IBKR, FRED, State Street, EODHD) on one Windows desktop, stores it append-only, runs on a
+This repository downloads market data (IBKR, FRED, State Street, EODHD, SEC) on one Windows desktop, stores it append-only, runs on a
 schedule and backs up. Real scheduled jobs depend on it, and lost point-in-time data cannot be recreated.
 
 `README.md` says what is here. Before changing something, read the document that covers it:

@@ -1,6 +1,7 @@
 # Data contract: what this repository writes for `stock_overflow_workspace`
 
-**Contract version 5 (2026-12-16): version 4 plus EODHD US stocks (`eodhd_us/`: symbol lists, daily bars, splits, dividends of every US
+**Contract version 6 (2026-12-23): version 5 plus SEC insider transactions (`sec_insider/`: Forms 3, 4 and 5 from 2006), for the v2 research.
+Nothing of version 5 changed for a reader. Version 5 (2026-12-16): version 4 plus EODHD US stocks (`eodhd_us/`: symbol lists, daily bars, splits, dividends of every US
 common stock, listed and delisted), for the v2 research (the monthly cross-sectional universe). Nothing of version 4 changed for a reader.
 Version 4 (2026-12-11): version 3 plus IBKR news (Briefing.com BRFG headlines and article bodies, `ibkr_news/`), which the
 research does not read yet (it must be registered there first, text rules T1-T9). Nothing of version 3 changed for a reader.
@@ -48,6 +49,10 @@ read, as no merge step touches their files), or while `print_dates_before` is no
 ├── eodhd_us/bars_daily/eodhd_bars_YYYYMMDD.csv     one file per session from the bulk start on, every symbol (version 5)
 ├── eodhd_us/splits/eodhd_us_splits.csv             splits (version 5)
 ├── eodhd_us/dividends/eodhd_us_dividends.csv       dividends (version 5)
+├── sec_insider/submissions/sec_submissions_YYYYqN.csv    SEC Forms 3, 4, 5: one row per filing, one file per quarter (version 6)
+├── sec_insider/owners/sec_owners_YYYYqN.csv              their reporting owners (version 6)
+├── sec_insider/transactions/sec_transactions_YYYYqN.csv  their transactions in the stock itself (version 6)
+├── sec_insider_staging/                 quarter_log.csv (the quarters published, with each ZIP's SHA-256)
 ├── eodhd_us_staging/                    backfill_log.csv, bulk_log.csv, state.json (the bulk start)
 ├── eodhd_us_backup_latest/              the symbols, splits and dividends files before their last change
 └── _ingest/                             ingest records: runs/<run id>.json (manifests), locks/<name>.lock, pending/ (journals of merge steps in progress),
@@ -311,3 +316,35 @@ listing, delisting or change appears as a row with its own time.
   Other dividend fields are not compared. Rows whose ex-date or amount cannot be read are dropped and counted.
 - Splits and dividends come from the backfill (each symbol's whole history) and from each bulk session.
 
+## `sec_insider/`: SEC insider transactions, Forms 3, 4 and 5 (version 6)
+
+**For the v2 research.** Reference reader: `tests/contract_reader.py`,
+`read_sec_insider_like_research_pdf`.
+
+- **Source:** SEC's Insider Transactions Data Sets (free), one ZIP a quarter from 2006 Q1, built by SEC from the XML forms, as filed.
+- **Collection:** `scripts/ingest/download_sec_insider.py --apply`, by hand (not scheduled yet). It adds the quarters that are missing.
+- **Files:** one CSV per table and quarter, written once and never changed. A quarter counts as published once it has a row in
+  `sec_insider_staging/quarter_log.csv`; an unlogged one is unfinished and is written again by the next run. The ZIPs are kept as received
+  under `_ingest/downloads/sec_insider/<run id>/`.
+- **Values** are text as SEC wrote them, without spaces at the ends. Dates alone are rewritten, from `31-MAR-2006` to `2006-03-31`; an
+  unreadable one (other than the filing date) is empty and counted.
+- **`available_ts`:** 06:00 New York on the calendar day after `filing_date`, `rule_based_backfill`. SEC gives the day only, and accepts these
+  forms until 22:00 New York with that day's date. **It says when the filing was public on EDGAR, not when the quarterly ZIP was**: the ZIPs come
+  out after the quarter's end, so a live strategy needs a faster feed.
+- **Amendments** (3/A, 4/A, 5/A) are filings of their own, with their own rows and clock. They repeat transactions of the original filing: a reader
+  that adds up transactions must choose. `date_of_orig_sub` names the original's day, not its accession number.
+
+| Table | One row per | Columns besides `date`, `available_ts`, `first_seen_ts`, `vintage_kind`, `ingest_run_id` |
+|---|---|---|
+| `submissions` | `accession_number` | `filing_date`, `period_of_report`, `date_of_orig_sub`, `document_type`, `issuercik`, `issuername`, `issuertradingsymbol` (typed by the filer: `NONE`, two tickers or an exchange prefix happen), `not_subject_sec16`, `aff10b5one` (10b5-1 plan box; empty before 2023) |
+| `owners` | `accession_number`, `rptownercik` | `rptownername`, `rptowner_relationship` (officer, director, ten percent owner, other; can be several), `rptowner_title`, `rptowner_txt`. Street addresses are left out |
+| `transactions` | `accession_number`, `nonderiv_trans_sk` | `security_title`, `trans_date`, `trans_form_type`, `trans_code`, `equity_swap_involved`, `trans_timeliness`, `trans_shares`, `trans_pricepershare`, `trans_acquired_disp_cd` (`A` or `D`), `shrs_ownd_folwng_trans`, `direct_indirect_ownership` |
+
+- **Code `P` is an open-market or private purchase**, `S` the same for sales: SEC has no code for the open market alone.
+- **A transaction does not say which owner made it** when a filing has several.
+- **Blocking checks** (the run stops, the quarter is not written): a missing file or column, a key twice in one file, a filing date missing or
+  outside the quarter (with a week of slack before it), more than 0.1% of lines with the wrong number of fields. Fewer such lines, and rows whose
+  filing is not in `submissions`, are dropped and counted.
+- **Not seen:** a ZIP that SEC replaces after it was published here (it rebuilt 2023-2025 in July 2025 to add `aff10b5one`).
+- Not published, in the ZIPs only: holdings, derivatives, footnotes, signatures, remarks.
+- **Not checked yet against a real ZIP** (2026-12-23): written from SEC's readme. The first dry run is that check.

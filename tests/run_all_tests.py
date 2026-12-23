@@ -27,7 +27,7 @@ Output is forced to UTF-8 (the suites print emoji; a Windows console or pipe in 
 """
 
 # DEFINE THE SUITES
-SUITE_LIST = ["test_repo_guard.py", "test_ingest.py", "test_index_pipeline.py", "test_fred.py", "test_dividends.py", "test_eodhd.py", "test_news.py",
+SUITE_LIST = ["test_repo_guard.py", "test_ingest.py", "test_index_pipeline.py", "test_fred.py", "test_dividends.py", "test_eodhd.py", "test_sec_insider.py", "test_news.py",
               "test_news_collector.py", "test_scheduled.py", "test_bar_jobs.py"]
 # DEFINE THE TESTS FOLDER
 TESTS_PATH_STR = os.path.dirname(os.path.abspath(__file__))

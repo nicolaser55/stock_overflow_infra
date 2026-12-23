@@ -210,6 +210,20 @@ written, and the next run goes on. `HTTP 401/402/403` means the token or the pla
 What is where: `store01_rawzone\eodhd_us\` (published, `DATA_CONTRACT.md` version 5), `eodhd_us_staging\` (`backfill_log.csv`,
 `bulk_log.csv`, `state.json` with the bulk start), `_ingest\downloads\eodhd_us\<run id>\` (every answer as received, with `SHA256SUMS.txt`).
 
+## Insider transactions (SEC Forms 3, 4, 5)
+
+One time: open `config\local.toml` and set `sec_user_agent` to your name and an e-mail address (SEC refuses programs without one). The file is
+git-ignored, and the value is never printed or stored elsewhere. Then:
+
+```powershell
+.\venv-infra\Scripts\python.exe scripts\ingest\download_sec_insider.py            # dry run: the page and one quarter, counts only
+.\venv-infra\Scripts\python.exe scripts\ingest\download_sec_insider.py --apply    # every missing quarter, oldest first
+```
+
+A stopped run loses nothing: run it again. `HTTP 403` means that SEC refused the contact text or saw too many requests. A stop that names a missing
+column or a list of quarters with a hole means that SEC changed the files or the page: send the message back, nothing was written for that quarter.
+There is no scheduled task: SEC adds one file a quarter.
+
 ## SPY dividends (State Street, cross-checked against Yahoo Finance)
 
 The scheduled task `SO ingest dividends` runs this weekly with `--ssga-download --apply`: the workbook is fetched from State Street's

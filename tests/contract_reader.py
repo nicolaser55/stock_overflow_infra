@@ -34,6 +34,20 @@ def read_raw_folder_like_research_pdf(raw_path_str_in):
     # RETURN THE FRAME
     return raw_pdf
 
+# FUNCTION: READ ONE SEC INSIDER TABLE THE WAY THE v2 RESEARCH DOES (CONTRACT VERSION 6)
+def read_sec_insider_like_research_pdf(raw_path_str_in, table_str_in):
+    """
+    Args:
+        raw_path_str_in (str): The sec_insider/ folder ending with "/"
+        table_str_in (str): "submissions", "owners" or "transactions"
+
+    Returns:
+        pd.DataFrame: Every row of every quarter's file, oldest quarter first, every value text
+    """
+    folder_path_str = f"{raw_path_str_in}{table_str_in}/"
+    entry_list = sorted((entry for entry in os.scandir(folder_path_str) if entry.is_file() and entry.name.endswith(".csv")), key=lambda entry: entry.name)
+    return pd.concat([pd.read_csv(entry.path, dtype=str, keep_default_na=False) for entry in entry_list], ignore_index=True)
+
 # FUNCTION: READ THE EODHD BARS THE WAY THE v2 RESEARCH WILL (CONTRACT VERSION 5)
 def read_eodhd_bars_like_research_pdf(raw_path_str_in):
     """

@@ -93,6 +93,9 @@ has the full sequence, with the steps that follow in the research workspace.
 **US stocks (EODHD):** store the token once with `scripts\machine\store_eodhd_key.py`, then `scripts\ingest\download_eodhd_us.py` (dry run)
 and `--apply` ([`docs/RUNBOOK.md`](docs/RUNBOOK.md), "US stocks"). No IB Gateway needed.
 
+**Insider transactions (SEC):** set `sec_user_agent` in `config\local.toml`, then `scripts\ingest\download_sec_insider.py` (dry run) and
+`--apply` ([`docs/RUNBOOK.md`](docs/RUNBOOK.md), "Insider transactions").
+
 **SPY dividends:** `scripts\ingest\import_spy_dividends.py --ssga-download` (dry run; the workbook is fetched from State Street)
 and `--apply`, or `--ssga-file <xlsx>` for a workbook saved by hand ([`docs/RUNBOOK.md`](docs/RUNBOOK.md)).
 
