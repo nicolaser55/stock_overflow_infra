@@ -347,4 +347,5 @@ listing, delisting or change appears as a row with its own time.
   filing is not in `submissions`, are dropped and counted.
 - **Not seen:** a ZIP that SEC replaces after it was published here (it rebuilt 2023-2025 in July 2025 to add `aff10b5one`).
 - Not published, in the ZIPs only: holdings, derivatives, footnotes, signatures, remarks.
-- **Not checked yet against a real ZIP** (2026-12-23): written from SEC's readme. The first dry run is that check.
+- **Checked against the real ZIPs** (2026-12-23): all 83 quarters from 2006q1 to 2026q3 passed the blocking checks, with 0 lines dropped.
+  94 dates could not be read and are empty.
