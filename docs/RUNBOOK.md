@@ -25,7 +25,7 @@ when it is before `print_dates_before` (`####-##-##` otherwise).
    - `--include-partial` also adds the sessions IBKR has with gaps.
    - `--fail-on-skip` (the scheduled run) ends with exit 2 when a staged file is not added.
 6. Optional, to tidy the folder: `python scripts\ingest\organize_ohlcv_data.py`, then the same command with `--apply`.
-7. In `stock_overflow_workspace`, on the desktop, as yourself:
+7. *(Archived research only, ended 2026-12-16: skip it for version 2.)* In `stock_overflow_workspace`, on the desktop, as yourself:
    - `scripts\fix_raw_bad_ticks.py` (dry run first);
    - pipeline step 00;
    - then the refresh of the development view, with `--run-pipeline`. The refresh stops with "pipeline is stale" otherwise.
@@ -37,7 +37,7 @@ when it is before `print_dates_before` (`####-##-##` otherwise).
    - Options: `--symbols VIX VIX3M`, `--bars 1min daily`, `--from-start` to fill gaps anywhere.
 2. Download: `python scripts\ingest\download_ibkr_index.py`
 3. Check the merge, then merge: `python scripts\ingest\merge_index_staging_into_raw.py`, then with `--apply`.
-4. Refresh the development view in the research workspace, as above.
+4. *(Archived research only.)* Refresh the development view in the research workspace, as above.
 
 ## What news IBKR gives (read-only probe)
 
@@ -143,9 +143,9 @@ changed since the raw file was downloaded, or a bad-tick correction was applied 
 
 ## The VM reads the raw zone (share `so_raw`)
 
-- so-vm mounts `store01_rawzone` read-only through the share `so_raw` while the development view is refreshed or a holdout
-  evaluation runs (`vm_share/README.md`). Its check refuses while an ingest lock or an interrupted-merge journal exists in
-  `_ingest/`, so finish (or restore) an ingest run before a refresh on the VM. Nothing here changes for the ingest itself.
+- so-vm mounts `store01_rawzone` read-only through the share `so_raw` while version 2 builds and checks its data panel (until 2026-12-16: while
+  the development view was refreshed or a holdout evaluation ran; `vm_share/README.md`). Its check refuses while an ingest lock or an interrupted-merge journal exists in
+  `_ingest/`, so finish (or restore) an ingest run before mounting it on the VM. Nothing here changes for the ingest itself.
 
 ## Backup (NAS)
 

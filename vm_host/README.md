@@ -17,8 +17,8 @@ hand (normal PowerShell as nico) and compare it line by line:
 
 (no output = equal; this repository checks `.ps1` files out with CRLF, so the bytes and hashes can differ from a copy with LF).
 
-**Before stopping the VM, stop the judge:** on so-vm, `touch /srv/so/data/control/STOP` and wait until no job runs
-(`run_queue.py status`), then run `so-vm-stop.ps1`. VM snapshots only with the VM off (`VMState="poweroff"`).
+**Before stopping the VM,** make sure that no backup, panel build or research agent session is running there, then run `so-vm-stop.ps1`. (The judge named
+above is archived since 2026-12-16; its `STOP` file stays set.) VM snapshots only with the VM off (`VMState="poweroff"`).
 
 Not here: the Home Assistant dispatcher (`C:\Scripts\ssh-dispatch.ps1`), whose sleep, shutdown and restart commands do
 not stop the VM first yet (design section 4: a planned `so-vm-stop` command).

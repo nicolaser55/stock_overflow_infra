@@ -12,15 +12,16 @@ Machine-side code of the Stock Overflow project:
 - **`backup/`** backs up the quarantine and the research records to the NAS every night (restic over SFTP, encrypted, run as
   SYSTEM from a volume snapshot), and tests restores. See [`backup/README.md`](backup/README.md).
 - **`vm_status/`** sends this host's Windows Update facts to the Linux VM `so-vm` every 5 minutes (SSH as SYSTEM, a key that may
-  only run the VM's status receiver), for the judge's update guard there. See [`vm_status/README.md`](vm_status/README.md).
+  only run the VM's status receiver). Built for the archived judge's update guard; the VM's 15-minute health watcher still reads it. See [`vm_status/README.md`](vm_status/README.md).
 - **`vm_host/`** starts and stops `so-vm` on this host (VirtualBox, as nico, never elevated; a stop waits for
   `VMState="poweroff"` and never forces it). See [`vm_host/README.md`](vm_host/README.md).
 - **`vm_share/`** shares the quarantine's raw zone read-only with `so-vm` (share `so_raw`, account `so_vmraw`, encryption
-  required), which mounts it only while the development view is refreshed or a holdout evaluation runs. It also removed the
+  required), which mounts it only on demand (version 2: while its data panel is built and checked). It also removed the
   old whole-quarantine share of the retired laptop ingest. See [`vm_share/README.md`](vm_share/README.md).
 
-The research itself lives in [`stock_overflow_workspace`](https://github.com/nicolaser55/stock_overflow_workspace). That
-workspace reads the files this repository writes and never imports its code. The interface is
+The research itself lives in a private repository (version 2, since 2026-12-16). It reads the files this repository writes and never imports its
+code. The first research, [`stock_overflow_workspace`](https://github.com/nicolaser55/stock_overflow_workspace), ended on 2026-12-16 and is archived;
+documents here that name it, its judge or its development view describe that time. The interface is
 [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md).
 
 Why it works this way (the research, its holdout, point in time), every decision with its reason, the known limits and the open

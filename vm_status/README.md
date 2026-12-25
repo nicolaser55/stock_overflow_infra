@@ -7,6 +7,9 @@ sends them over SSH to the VM, where a forced command checks the object and writ
 guard on the VM fails closed when that file is missing, malformed or older than 15 minutes, so a stopped feed stops new jobs; it
 never starts one.
 
+**Since 2026-12-16** the judge is archived. The VM's health watcher (`so-watch`, every 15 minutes) still reads this file: it warns when the feed stops and
+shows when the Windows Update pause ends. So do not switch the task off before the watcher is changed.
+
 | File | Role |
 |---|---|
 | `write_vm_status.ps1` | the scheduled run: read the facts, send one JSON object, record the answer |

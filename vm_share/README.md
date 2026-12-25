@@ -7,6 +7,9 @@ or runs a holdout evaluation, so it mounts this one folder read-only, for that t
 `vm/so_raw.sh`, installed as `/usr/local/lib/so/so-raw`). The rest of the VM's quarantine (store02, store03, the
 executed pipeline notebooks, the refresh logs) is written on the VM by the refresh itself.
 
+**Since 2026-12-16** the development view and its refresh are archived. Version 2 mounts the same folder with the same tool, while it builds and
+checks its data panel.
+
 | File | Role |
 |---|---|
 | `install_vm_share.ps1` | Removes the old whole-quarantine share of the retired laptop ingest and its account, creates the account `so_vmraw` and the share `so_raw` (read access for that account only, encryption required, no offline caching), gives the account read access on the raw zone only, and reads everything back |

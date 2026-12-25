@@ -1,4 +1,7 @@
-# Data contract: what this repository writes for `stock_overflow_workspace`
+# Data contract: what this repository writes for the research
+
+**Who reads it (2026-12-25):** the private version 2 repository reads this contract at version 6. `stock_overflow_workspace`, the reader named in most
+places below, is archived since 2026-12-16; its file names and commands are kept as history. The formats, columns and clocks still hold.
 
 **Contract version 6 (2026-12-23): version 5 plus SEC insider transactions (`sec_insider/`: Forms 3, 4 and 5 from 2006), for the v2 research.
 Nothing of version 5 changed for a reader. Version 5 (2026-12-16): version 4 plus EODHD US stocks (`eodhd_us/`: symbol lists, daily bars, splits, dividends of every US

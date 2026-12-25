@@ -13,6 +13,10 @@ column by column, and each source's clock), [`RUNBOOK.md`](RUNBOOK.md) (how to o
 
 ## 1. Why the repository works the way it does
 
+**Since 2026-12-16** the research described here (`stock_overflow_workspace`, SPY timing) is finished and archived. A private version 2 repository reads the same
+files, with its own rules for the holdout and for registering a source. This section, section 5 and the workspace steps in section 6 describe the first
+research; the rules for this repository (complete data, no recent dates in public, point in time, append-only) did not change.
+
 **The research.** `stock_overflow_workspace` tests long-only, unlevered SPY strategies that decide when to be invested and when to
 hold cash. A strategy passes only if its total return beats buy-and-hold after costs, out of sample, and survives the referee's
 checks (consistency over time, constant-exposure and random-timing baselines, a look-ahead check, and a multiple-testing correction
