@@ -224,6 +224,18 @@ A stopped run loses nothing: run it again. `HTTP 403` means that SEC refused the
 column or a list of quarters with a hole means that SEC changed the files or the page: send the message back, nothing was written for that quarter.
 There is no scheduled task: SEC adds one file a quarter.
 
+## Company accounts (SEC Financial Statement Data Sets)
+
+Uses the same `sec_user_agent` setting as the insider transactions.
+
+```powershell
+.\venv-infra\Scripts\python.exe scripts\ingest\download_sec_statements.py            # dry run: the page, the oldest and the newest quarter, counts only
+.\venv-infra\Scripts\python.exe scripts\ingest\download_sec_statements.py --apply    # every missing quarter, oldest first
+```
+
+The ZIPs are kept: up to about 120 MB each, about 4 GB together (estimated from sizes on SEC's page, 2026-12-26). They land in the quarantine, so the
+nightly backup grows too. Stops, errors and reruns work as for the insider transactions. No scheduled task.
+
 ## SPY dividends (State Street, cross-checked against Yahoo Finance)
 
 The scheduled task `SO ingest dividends` runs this weekly with `--ssga-download --apply`: the workbook is fetched from State Street's

@@ -3,7 +3,8 @@
 **Who reads it (2026-12-25):** the private version 2 repository reads this contract at version 6. `stock_overflow_workspace`, the reader named in most
 places below, is archived since 2026-12-16; its file names and commands are kept as history. The formats, columns and clocks still hold.
 
-**Contract version 6 (2026-12-23): version 5 plus SEC insider transactions (`sec_insider/`: Forms 3, 4 and 5 from 2006), for the v2 research.
+**Contract version 7 (2026-12-26): version 6 plus numbers from annual and quarterly reports (`sec_statements/`: 10-K and 10-Q from 2009), for the v2 research,
+which does not read them yet. Nothing of version 6 changed for a reader. Version 6 (2026-12-23): version 5 plus SEC insider transactions (`sec_insider/`: Forms 3, 4 and 5 from 2006), for the v2 research.
 Nothing of version 5 changed for a reader. Version 5 (2026-12-16): version 4 plus EODHD US stocks (`eodhd_us/`: symbol lists, daily bars, splits, dividends of every US
 common stock, listed and delisted), for the v2 research (the monthly cross-sectional universe). Nothing of version 4 changed for a reader.
 Version 4 (2026-12-11): version 3 plus IBKR news (Briefing.com BRFG headlines and article bodies, `ibkr_news/`), which the
@@ -55,6 +56,9 @@ read, as no merge step touches their files), or while `print_dates_before` is no
 ├── sec_insider/submissions/sec_submissions_YYYYqN.csv    SEC Forms 3, 4, 5: one row per filing, one file per quarter (version 6)
 ├── sec_insider/owners/sec_owners_YYYYqN.csv              their reporting owners (version 6)
 ├── sec_insider/transactions/sec_transactions_YYYYqN.csv  their transactions in the stock itself (version 6)
+├── sec_statements/submissions/sec_submissions_YYYYqN.csv  SEC 10-K and 10-Q: one row per filing, one file per quarter (version 7)
+├── sec_statements/numbers/sec_numbers_YYYYqN.csv         a few lines of their statements (version 7)
+├── sec_statements_staging/              quarter_log.csv (the quarters published, with each ZIP's SHA-256)
 ├── sec_insider_staging/                 quarter_log.csv (the quarters published, with each ZIP's SHA-256)
 ├── eodhd_us_staging/                    backfill_log.csv, bulk_log.csv, state.json (the bulk start)
 ├── eodhd_us_backup_latest/              the symbols, splits and dividends files before their last change
@@ -322,7 +326,7 @@ listing, delisting or change appears as a row with its own time.
 ## `sec_insider/`: SEC insider transactions, Forms 3, 4 and 5 (version 6)
 
 **For the v2 research.** Reference reader: `tests/contract_reader.py`,
-`read_sec_insider_like_research_pdf`.
+`read_sec_table_like_research_pdf`.
 
 - **Source:** SEC's Insider Transactions Data Sets (free), one ZIP a quarter from 2006 Q1, built by SEC from the XML forms, as filed.
 - **Collection:** `scripts/ingest/download_sec_insider.py --apply`, by hand (not scheduled yet). It adds the quarters that are missing.
@@ -352,3 +356,32 @@ listing, delisting or change appears as a row with its own time.
 - Not published, in the ZIPs only: holdings, derivatives, footnotes, signatures, remarks.
 - **Checked against the real ZIPs** (2026-12-23): all 83 quarters from 2006q1 to 2026q3 passed the blocking checks, with 0 lines dropped.
   94 dates could not be read and are empty.
+
+## `sec_statements/`: numbers from annual and quarterly reports (version 7)
+
+**For the v2 research.** Reference reader: `tests/contract_reader.py`, `read_sec_table_like_research_pdf`.
+
+- **Source:** SEC's Financial Statement Data Sets (free), one ZIP a quarter from 2009 Q1, built by SEC from the XBRL part of each report, as filed.
+  Filings start on 2009-04-15 with the largest companies; the others followed until 2011.
+- **Collection:** `scripts/ingest/download_sec_statements.py --apply`, by hand. It adds the quarters that are missing.
+- **Files:** one CSV per table and quarter, written once and never changed. A quarter counts as published once it has a row in
+  `sec_statements_staging/quarter_log.csv`. The ZIPs are kept as received under `_ingest/downloads/sec_statements/<run id>/`.
+- **Values** are text as SEC wrote them, without spaces at the ends. Dates stay `YYYYMMDD`. `ddate` and `period` are rounded by SEC to the nearest month end.
+- **`available_ts`:** 06:00 New York on the calendar day after the later of `filed` and the day of `accepted`, `rule_based_backfill`. **It says when the filing was
+  public on EDGAR, not when the quarterly ZIP was.** A live strategy needs a faster feed.
+
+| Table | One row per | Columns besides `date`, `available_ts`, `first_seen_ts`, `vintage_kind`, `ingest_run_id` |
+|---|---|---|
+| `submissions` | `adsh` (accession number) | `cik`, `name`, `sic`, `fye`, `form`, `period`, `fy`, `fp`, `filed`, `accepted` |
+| `numbers` | number in a filing | `adsh`, `tag`, `version`, `ddate`, `qtrs` (quarters covered, 0 = a balance), `uom`, `value` |
+
+- **Forms kept:** 10-K, 10-Q, 10-KT, 10-QT and their amendments (`/A`). An amendment is a filing of its own, with its own rows and clock.
+- **Lines kept:** sales, cost of sales, gross profit, total assets, equity, diluted shares, under each of the standard labels in `LINE_TAG_DICT`
+  (`ingest/sec_statements.py`). A company's own labels are not kept. Whole company only: no segments, no co-registrants.
+- **A filing repeats earlier periods** for comparison, so one filing has several `ddate` and `qtrs` per line.
+- **The key of `numbers` can repeat:** when a filing gives two values for one line, both are there, and the reader must choose. Exact repeats are dropped.
+- **`prevrpt` is left out on purpose:** SEC sets it when a filing is amended later, so it is hindsight.
+- **Blocking checks:** a missing file or column, a filing twice, a filing date missing or outside the quarter (with a week of slack before it), more
+  than 0.1% of lines with the wrong number of fields, or total assets in fewer than half of the filings (from 100 filings on).
+- **Not seen:** a ZIP that SEC replaces after it was published here (it rebuilt all of them in December 2024).
+- **Not checked yet against the real ZIPs** (2026-12-26): the tests use made-up files in the format of SEC's description.

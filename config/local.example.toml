@@ -13,7 +13,7 @@ ibkr_client_id = 1
 # The news collector's client id (scripts/ingest/download_ibkr_news.py), so it can be connected while a bar download runs.
 ibkr_news_client_id = 11
 
-# SEC's fair-access rule asks every program for a name and a contact e-mail address (scripts/ingest/download_sec_insider.py). Fill it in here only,
+# SEC's fair-access rule asks every program for a name and a contact e-mail address (scripts/ingest/download_sec_*.py). Fill it in here only,
 # never in a committed file: "<your name> <your e-mail address>"
 sec_user_agent = ""
 

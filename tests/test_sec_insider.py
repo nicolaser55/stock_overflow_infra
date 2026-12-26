@@ -14,7 +14,7 @@ sys.path.insert(0, REPO_PATH_STR)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pandas as pd
 from ingest import config, sec_insider
-from contract_reader import read_sec_insider_like_research_pdf
+from contract_reader import read_sec_table_like_research_pdf
 
 """
 SEC Insider Transactions (a fake site written by this test, in the format of SEC's readme; made-up filings, no network)
@@ -105,16 +105,16 @@ def test_publish():
     count_dict = summary_dict["count_dict"]
     assert count_dict["submissions_int"] == 3 and count_dict["amendment_int"] == 1 and count_dict["filing_without_ticker_int"] == 1, count_dict
     assert count_dict["transactions_int"] == 3 and count_dict["transactions_without_filing_int"] == 1 and count_dict["unreadable_date_int"] == 1, count_dict
-    submission_pdf = read_sec_insider_like_research_pdf(raw_str, "submissions")
+    submission_pdf = read_sec_table_like_research_pdf(raw_str, "submissions")
     assert list(submission_pdf.columns) == sec_insider.get_published_column_str_list("submissions")
     # A FILING OF 31 JANUARY IS USABLE FROM 06:00 NEW YORK THE NEXT DAY; THE QUOTES IN THE NAME ARE KEPT
     assert submission_pdf.loc[0, ["filing_date", "available_ts", "date"]].tolist() == ["2006-01-31", "2006-02-01 06:00:00-05:00", "2006-02-01"]
     assert submission_pdf.loc[0, "issuername"] == 'Alpha "A" Inc' and submission_pdf.loc[0, "issuercik"] == "0000000001"
     assert submission_pdf["document_type"].tolist() == ["4", "4/A", "4"] and set(submission_pdf["aff10b5one"]) == {""}
-    transaction_pdf = read_sec_insider_like_research_pdf(raw_str, "transactions")
+    transaction_pdf = read_sec_table_like_research_pdf(raw_str, "transactions")
     assert transaction_pdf.loc[0, ["trans_date", "trans_shares", "trans_pricepershare"]].tolist() == ["2006-03-30", "1000.00", "20.50"]
     assert transaction_pdf.loc[1, "trans_date"] == "" and set(transaction_pdf["vintage_kind"]) == {"rule_based_backfill"}
-    owner_pdf = read_sec_insider_like_research_pdf(raw_str, "owners")
+    owner_pdf = read_sec_table_like_research_pdf(raw_str, "owners")
     assert len(owner_pdf) == 4 and not owner_pdf.isin(["1 Main St", "10001"]).any().any(), "an address was published"
     # NOTHING NEW: ONLY THE PAGE IS ASKED FOR
     call_int = len(site.call_list)
@@ -124,7 +124,7 @@ def test_publish():
     site.zip_dict["2006q2"] = Q2_ZIP_BYTES
     run_once(site, rawzone_str, run_id_str_in="RUN3")
     assert old_bytes == open(f"{raw_str}submissions/sec_submissions_2006q1.csv", "rb").read()
-    submission_pdf = read_sec_insider_like_research_pdf(raw_str, "submissions")
+    submission_pdf = read_sec_table_like_research_pdf(raw_str, "submissions")
     assert submission_pdf["accession_number"].tolist() == ["A1", "A2", "A3", "A5", "A6"] and submission_pdf["aff10b5one"].tolist() == ["", "", "", "1", ""]
     assert submission_pdf.loc[4, "available_ts"] == "2006-04-04 06:00:00-04:00"
     assert os.path.exists(f"{rawzone_str}_ingest/downloads/sec_insider/RUN3/2006q2_form345.zip")
