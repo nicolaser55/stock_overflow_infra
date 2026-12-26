@@ -6,16 +6,18 @@ nico, **never elevated**: VirtualBox VMs belong to the user who created them, an
 
 | File | Installed as | Role |
 |---|---|---|
-| `so-vm-start.ps1` | `C:\Scripts\so-vm-start.ps1` | Run by the logon task "SO VM start" (nico, not elevated): waits 20 s, then `VBoxManage startvm so-vm --type headless` unless it already runs |
+| `so-vm-start.ps1` | `C:\Scripts\so-vm-start.ps1` | Run by the task "SO VM start" (nico, not elevated) at sign-in and then every 5 minutes for 2 hours, with `-Auto`: starts so-vm (`VBoxManage startvm so-vm --type headless`) until it has been up once in this sign-in, then leaves it alone. By hand, without `-Auto`, it starts so-vm whenever it is off |
 | `so-vm-stop.ps1` | `C:\Scripts\so-vm-stop.ps1` | By hand before a snapshot, a host shutdown or a VirtualBox update: ACPI power button, then waits until `VMState="poweroff"` (exit 0); never forces a power-off (exit 1 when the guest does not stop, or ends `saved` or `aborted`) |
 
-Both log to `C:\Scripts\so-vm.log`. The copies in `C:\Scripts` are what runs; after a change here, copy the file there by
-hand (normal PowerShell as nico) and compare it line by line:
+Both log to `C:\Scripts\so-vm.log`. The copies in `C:\Scripts` are what runs; after a change here, install them and the task again (normal
+PowerShell as nico; the old scripts and task are kept in a folder next to them):
 
-    Copy-Item .\vm_host\so-vm-stop.ps1 C:\Scripts\so-vm-stop.ps1 -Force
-    Compare-Object (Get-Content .\vm_host\so-vm-stop.ps1) (Get-Content C:\Scripts\so-vm-stop.ps1)
+    .\vm_host\install_so_vm_start.ps1            # dry run
+    .\vm_host\install_so_vm_start.ps1 -Apply
 
-(no output = equal; this repository checks `.ps1` files out with CRLF, so the bytes and hashes can differ from a copy with LF).
+**Why it repeats (2026-12-26).** The task used to run once, at sign-in. After a restart that day the one run was interrupted, and so-vm stayed off for four
+hours. Nothing starts so-vm before nico signs in, so after a power cut somebody must still sign in. A VM stopped on purpose stays off: `-Auto` remembers
+in `so-vm-started.txt` that this sign-in already had it running.
 
 **Before stopping the VM,** make sure that no backup, panel build or research agent session is running there, then run `so-vm-stop.ps1`. (The judge named
 above is archived since 2026-12-16; its `STOP` file stays set.) VM snapshots only with the VM off (`VMState="poweroff"`).
