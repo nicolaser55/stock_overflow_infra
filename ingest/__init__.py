@@ -19,7 +19,7 @@ Stock Overflow Ingest (package of stock_overflow_infra)
     ingest.dividends        SPY dividends: State Street workbook, Yahoo Finance cross-check, resolutions, checks, append-only publish
     ingest.eodhd            EODHD US common stocks, listed and delisted: symbol lists, daily bars, splits, dividends (contract version 5)
     ingest.sec_insider      SEC insider transactions (Forms 3, 4, 5), one ZIP a quarter from 2006 (contract version 6)
-    ingest.sec_statements   SEC financial statement numbers (10-K, 10-Q), one ZIP a quarter from 2009 (contract version 7)
+    ingest.sec_statements   SEC financial statement numbers (10-K, 10-Q), one ZIP a quarter from 2009 (contract versions 7 and 8)
 
 This package does not import the research workspace (package so). The interface between the two is the file layout described
 in docs/DATA_CONTRACT.md.

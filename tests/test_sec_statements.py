@@ -159,18 +159,68 @@ def test_checks():
     expect_error(lambda: sec_statements.get_quarter_link_dict(page_str.encode()), "2 quarters where 3")
     passed("checks: missing file or column, repeated filing, wrong filing date, broken lines, a changed format, a page without links or with a hole")
 
+# TEST: THE INCOME TABLE, FROM THE KEPT ZIPS
+def test_income():
+    num_list = [get_num_str("B1"), get_num_str("B1", "OperatingIncomeLoss", "5", qtrs_str_in="1"), get_num_str("B1", "OperatingIncomeLoss", "5", qtrs_str_in="1"),
+                get_num_str("B1", "NetIncomeLoss", "3", qtrs_str_in="1"), get_num_str("B1", "NetIncomeLoss", "4", qtrs_str_in="1"), get_num_str("B2", "InterestExpense", "", qtrs_str_in="1"),
+                get_num_str("B1", "EarningsPerShareDiluted", "0.1", segments_str_in="Class=A;"), get_num_str("B1", "EarningsPerShareDiluted", "0.2", version_str_in="B1"),
+                get_num_str("B4", "OperatingIncomeLoss", "9")]
+    zip_bytes = get_zip_bytes([get_sub_str("B1", "20090511", "2009-05-11 16:21:00.0"), get_sub_str("B2", "20090512", "2009-05-13 07:00:00.0", "10-K/A"), get_sub_str("B4", "20090512", "", "8-K")], num_list)
+    rawzone_str = new_rawzone_str()
+    run_income = lambda apply_bool_in, **kwarg_dict: sec_statements.run_income_dict("RUN2", apply_bool_in, rawzone_str, **kwarg_dict)
+    expect_error(lambda: run_income(True), "No quarter is published")
+    site = FakeSite({"2009q1": Q1_ZIP_BYTES, "2009q2": zip_bytes})
+    run_once(site, rawzone_str)
+    raw_str, log_file_str = f"{rawzone_str}sec_statements/", f"{rawzone_str}sec_statements_staging/income_log.csv"
+    before_dict = {name_str: open(f"{raw_str}{name_str}", "rb").read() for name_str in ("numbers/sec_numbers_2009q2.csv", "submissions/sec_submissions_2009q2.csv")}
+    # A DRY RUN WRITES NOTHING
+    assert run_income(False)["quarter_read_int"] == 2 and not os.path.exists(f"{raw_str}income") and not os.path.exists(log_file_str)
+    summary_dict = run_income(True)
+    assert (summary_dict["quarter_read_int"], summary_dict["quarter_left_int"]) == (2, 0), summary_dict
+    count_dict = summary_dict["count_dict"]
+    assert (count_dict["income_int"], count_dict["number_repeated_int"], count_dict["number_conflicting_int"], count_dict["number_empty_int"]) == (4, 1, 2, 1), count_dict
+    assert (count_dict["filing_with_operating_profit_int"], count_dict["filing_with_net_income_int"], count_dict["filing_with_diluted_eps_int"]) == (1, 1, 0), count_dict
+    income_pdf = read_sec_table_like_research_pdf(raw_str, "income")
+    assert list(income_pdf.columns) == sec_statements.get_published_column_str_list("income")
+    # THE CLOCK OF THE FILING: B2 WAS ACCEPTED A DAY AFTER ITS FILING DATE
+    assert dict(zip(income_pdf["adsh"], income_pdf["available_ts"])) == {"B1": "2009-05-12 06:00:00-04:00", "B2": "2009-05-14 06:00:00-04:00"}
+    assert set(income_pdf["ingest_run_id"]) == {"RUN2"} and set(income_pdf["date"]) == {"2009-05-12", "2009-05-14"}
+    assert before_dict == {name_str: open(f"{raw_str}{name_str}", "rb").read() for name_str in before_dict}, "a published file changed"
+    # A RERUN ADDS NOTHING; A NEW QUARTER IS ADDED; A CHANGED OR MISSING ZIP STOPS THE RUN
+    assert run_income(True)["quarter_read_int"] == 0
+    site.zip_dict["2009q3"] = Q3_ZIP_BYTES
+    run_once(site, rawzone_str, run_id_str_in="RUN3")
+    kept_file_str = f"{rawzone_str}_ingest/downloads/sec_statements/RUN3/2009q3.zip"
+    with open(kept_file_str, "wb") as file:
+        file.write(Q1_ZIP_BYTES)
+    expect_error(lambda: run_income(True), "SHA-256 differs")
+    os.remove(kept_file_str)
+    expect_error(lambda: run_income(True), "not where the log says")
+    with open(kept_file_str, "wb") as file:
+        file.write(Q3_ZIP_BYTES)
+    assert run_income(True)["quarter_read_int"] == 1 and len(pd.read_csv(log_file_str)) == 3
+    # MANY FILINGS WITHOUT A NET INCOME: THE FILTER DOES NOT FIT THE FILE
+    many_pdf = pd.DataFrame({"adsh": [f"D{index_int}" for index_int in range(100)], "date": "2009-05-12", "available_ts": "x", "first_seen_ts": "x"})
+    expect_error(lambda: sec_statements.get_income_tuple(get_zip_bytes([], [get_num_str("D1", "NetIncomeLoss")]), many_pdf, "RUN2"), "does not fit")
+    passed("income table: from the kept ZIPs, the filing's clock, other files untouched, a rerun adds nothing, a wrong ZIP stops")
+
 # TEST: THE SCRIPT WITHOUT THE USER-AGENT STOPS CLEANLY (ONLY WHERE THIS CLONE HAS NONE: A MACHINE'S OWN SETTING WOULD REACH THE REAL SITE)
 def test_script():
     if not config.LOCAL_SETTING_DICT.get("sec_user_agent"):
         result = subprocess.run([sys.executable, f"{REPO_PATH_STR}/scripts/ingest/download_sec_statements.py"], cwd=REPO_PATH_STR, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
         assert result.returncode == 1 and "sec_user_agent" in result.stdout and "Traceback" not in result.stderr, (result.stdout, result.stderr)
-    passed("script: stops cleanly without the user agent")
+    # THE INCOME SCRIPT NEEDS NO SETTING; HERE NOTHING IS PUBLISHED YET
+    result = subprocess.run([sys.executable, f"{REPO_PATH_STR}/scripts/ingest/extract_sec_income.py"], cwd=REPO_PATH_STR, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                            capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert result.returncode == 1 and "No quarter is published" in result.stdout and "Traceback" not in result.stderr, (result.stdout, result.stderr)
+    passed("scripts: stop cleanly without the user agent, or without a published quarter")
 
 # RUN THE TESTS
 if __name__ == "__main__":
     test_publish()
     test_dry_run_and_stop()
     test_checks()
+    test_income()
     test_script()
     print("All SEC financial statement tests passed ✅")

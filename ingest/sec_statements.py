@@ -11,14 +11,16 @@ from ingest.eodhd import EodhdError, append_log_rows, get_clock_series, read_tex
 from ingest.sec_insider import SEC_HOST_URL_STR, SecGetter, SecInsiderError
 
 """
-SEC Financial Statement Data Sets: the numbers in annual and quarterly reports as filed, one ZIP a quarter from 2009 Q1 (contract version 7)
+SEC Financial Statement Data Sets: the numbers in annual and quarterly reports as filed, one ZIP a quarter from 2009 Q1 (contract version 7;
+the income table: version 8)
 
 Source: sec.gov/data-research/sec-markets-data/financial-statement-data-sets (free; page and field description read on 2026-12-26). SEC builds
 the sets from the machine-readable (XBRL) part of each report; filings start on 2009-04-15, the largest companies first, all by 2011.
 A ZIP holds tab-delimited UTF-8 files. Two are published here, one CSV per quarter each:
     sub.txt  one row per filing. Kept: 10-K and 10-Q with their variants (10-KT, 10-QT, amendments /A)
     num.txt  one row per number. Kept: the lines of TAG_STR_LIST with SEC's standard labels, whole company only (no segment, no co-registrant)
-Everything else stays in the ZIP, which is kept as received.
+Everything else stays in the ZIP, which is kept as received. A second set of lines (INCOME_TAG_DICT: operating profit, total costs, profit before tax,
+interest, net income, earnings per share) is taken from the kept ZIPs later, by run_income_dict, into files of its own: nothing published changes.
 
 prevrpt is NOT published: SEC sets it when a filing is amended LATER, so it is hindsight. Addresses are left out too.
 
@@ -60,6 +62,20 @@ LINE_TAG_DICT = {
 }
 TAG_STR_LIST = [tag_str for tag_list in LINE_TAG_DICT.values() for tag_str in tag_list]
 STANDARD_VERSION_STR = "us-gaap/"
+# DEFINE THE LINES OF THE INCOME TABLE (VERSION 8), THE SAME WAY
+INCOME_TAG_DICT = {
+    "operating_profit": ["OperatingIncomeLoss"],
+    "total_costs": ["CostsAndExpenses"],
+    "regulated_sales": ["RegulatedAndUnregulatedOperatingRevenue"],
+    "profit_before_tax": ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+                          "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+                          "IncomeLossFromContinuingOperationsBeforeIncomeTaxes"],
+    "interest": ["InterestExpense", "InterestExpenseNonoperating", "InterestAndDebtExpense", "InterestExpenseDebt"],
+    "net_income": ["NetIncomeLossAvailableToCommonStockholdersDiluted", "NetIncomeLossAvailableToCommonStockholdersBasic", "NetIncomeLoss", "ProfitLoss"],
+    "diluted_eps": ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"],
+}
+# DEFINE THE SHARE OF FILINGS THAT MUST HAVE A NET INCOME (IN A QUARTER WITH ENOUGH FILINGS), AS FOR TOTAL ASSETS
+MIN_NET_INCOME_SHARE_FLOAT = 0.5
 
 # DEFINE THE TABLES: file in the ZIP, the columns read (SEC's names) and the columns published
 TABLE_SPEC_DICT = {
@@ -68,10 +84,12 @@ TABLE_SPEC_DICT = {
     "numbers": {"member_str": "num.txt", "read_str_list": ["adsh", "tag", "version", "ddate", "qtrs", "uom", "segments", "coreg", "value"],
                 "column_str_list": ["adsh", "tag", "version", "ddate", "qtrs", "uom", "value"]},
 }
+TABLE_SPEC_DICT["income"] = TABLE_SPEC_DICT["numbers"]
 NUMBER_KEY_STR_LIST = ["adsh", "tag", "version", "ddate", "qtrs", "uom"]
 CLOCK_COLUMN_STR_LIST = ["date", "available_ts"]
 RUN_COLUMN_STR_LIST = ["first_seen_ts", "vintage_kind", "ingest_run_id"]
 LOG_COLUMN_STR_LIST = ["quarter", "submission_row_count", "number_row_count", "dropped_line_count", "zip_sha256", "ingest_run_id", "logged_utc"]
+INCOME_LOG_COLUMN_STR_LIST = ["quarter", "income_row_count", "dropped_line_count", "zip_sha256", "ingest_run_id", "logged_utc"]
 
 # CLASS: A ZIP OR A PUBLISH THAT FAILED (A FAILED REQUEST RAISES THE PARENT, FROM SecGetter)
 class SecStatementsError(SecInsiderError):
@@ -88,10 +106,11 @@ def get_path_dict(rawzone_path_str_in=None):
         rawzone_path_str_in (str | None): store01_rawzone/ (default: config.RAWZONE_PATH_STR)
 
     Returns:
-        dict: raw_str, log_file_str, download_str (folders end with "/")
+        dict: raw_str, log_file_str, income_log_file_str, download_str (folders end with "/")
     """
     rawzone_path_str = rawzone_path_str_in or config.RAWZONE_PATH_STR
     return {"raw_str": f"{rawzone_path_str}{RAW_FOLDER_NAME_STR}/", "log_file_str": f"{rawzone_path_str}{STAGING_FOLDER_NAME_STR}/quarter_log.csv",
+            "income_log_file_str": f"{rawzone_path_str}{STAGING_FOLDER_NAME_STR}/income_log.csv",
             "download_str": f"{rawzone_path_str}_ingest/downloads/{RAW_FOLDER_NAME_STR}/"}
 
 # FUNCTION: GET THE FILE OF A TABLE AND QUARTER
@@ -271,4 +290,90 @@ def run_dict(run_id_str_in, apply_bool_in, getter_in=None, rawzone_path_str_in=N
         for name_str, count_int in count_dict.items():
             summary_dict["count_dict"][name_str] = summary_dict["count_dict"].get(name_str, 0) + count_int
         print(f"   {summary_dict['quarter_fetched_int']} of {len(fetch_str_list)} quarters {'published' if apply_bool_in else 'checked'}", flush=True)
+    return summary_dict
+
+# FUNCTION: BUILD THE INCOME TABLE OF ONE QUARTER FROM ITS KEPT ZIP
+def get_income_tuple(zip_bytes_in, submission_pdf_in, run_id_str_in):
+    """
+    Args:
+        zip_bytes_in (bytes): The quarter's ZIP as received
+        submission_pdf_in (pd.DataFrame): The quarter's published submissions (the filings and their clock)
+        run_id_str_in (str): Run id
+
+    Returns:
+        tuple: (pd.DataFrame with the contract's columns, dict of counts). Raises SecStatementsError on a blocking check
+    """
+    tag_str_set = {tag_str for tag_list in INCOME_TAG_DICT.values() for tag_str in tag_list}
+    clock_pdf = submission_pdf_in.set_index("adsh")[[*CLOCK_COLUMN_STR_LIST, "first_seen_ts"]]
+    filing_str_set = set(clock_pdf.index)
+    try:
+        with zipfile.ZipFile(io.BytesIO(zip_bytes_in)) as archive:
+            member_dict = {os.path.basename(name_str).lower(): name_str for name_str in archive.namelist()}
+            income_pdf, dropped_int = get_table_tuple(archive, member_dict[TABLE_SPEC_DICT["income"]["member_str"]], "income", lambda row_dict: (
+                row_dict["tag"] in tag_str_set and row_dict["version"].startswith(STANDARD_VERSION_STR) and not row_dict["segments"] and not row_dict["coreg"]
+                and row_dict["adsh"] in filing_str_set))
+    except (zipfile.BadZipFile, KeyError) as error:
+        raise SecStatementsError(f"The kept ZIP does not hold the expected files ({type(error).__name__}).") from None
+    # AS FOR THE OTHER NUMBERS: AN EXACT REPEAT IS DROPPED, TWO VALUES FOR ONE LINE ARE BOTH KEPT AND COUNTED
+    unique_pdf = income_pdf.drop_duplicates([*NUMBER_KEY_STR_LIST, "value"]).copy()
+    count_dict = {"dropped_line_count_int": dropped_int, "number_repeated_int": len(income_pdf) - len(unique_pdf),
+                  "number_conflicting_int": int(unique_pdf.duplicated(NUMBER_KEY_STR_LIST, keep=False).sum()), "number_empty_int": int((unique_pdf["value"] == "").sum())}
+    for line_str, tag_list in INCOME_TAG_DICT.items():
+        count_dict[f"filing_with_{line_str}_int"] = unique_pdf.loc[unique_pdf["tag"].isin(tag_list), "adsh"].nunique()
+    if len(clock_pdf) >= MIN_ASSETS_FILING_INT and count_dict["filing_with_net_income_int"] < MIN_NET_INCOME_SHARE_FLOAT * len(clock_pdf):
+        raise SecStatementsError(f"num.txt: only {count_dict['filing_with_net_income_int']} of {len(clock_pdf)} filings have a net income: the filter does not fit the file.")
+    for column_str in clock_pdf.columns:
+        unique_pdf[column_str] = unique_pdf["adsh"].map(clock_pdf[column_str])
+    unique_pdf["vintage_kind"], unique_pdf["ingest_run_id"] = "rule_based_backfill", run_id_str_in
+    count_dict["submissions_int"], count_dict["income_int"] = len(clock_pdf), len(unique_pdf)
+    return unique_pdf.sort_values(["date", *NUMBER_KEY_STR_LIST], kind="stable")[get_published_column_str_list("income")].reset_index(drop=True), count_dict
+
+# FUNCTION: ADD THE INCOME TABLE FOR EVERY PUBLISHED QUARTER THAT LACKS IT (NO NETWORK: THE ZIPS ARE KEPT)
+def run_income_dict(run_id_str_in, apply_bool_in, rawzone_path_str_in=None, summary_dict_in=None):
+    """
+    Args:
+        run_id_str_in (str): Run id
+        apply_bool_in (bool): False = dry run: the oldest and the newest quarter without the table are read and checked, nothing is written
+        rawzone_path_str_in (str | None): store01_rawzone/ (tests)
+        summary_dict_in (dict | None): Filled as the run goes on, so a stopped run keeps its counts
+
+    Returns:
+        dict: Summary (counts only)
+    """
+    summary_dict = {} if summary_dict_in is None else summary_dict_in
+    path_dict = get_path_dict(rawzone_path_str_in)
+    log_pdf = read_text_csv_pdf(path_dict["log_file_str"], LOG_COLUMN_STR_LIST, SecStatementsError).sort_values("quarter")
+    if log_pdf.empty:
+        raise SecStatementsError("No quarter is published yet: run download_sec_statements.py --apply first.")
+    done_str_set = set(read_text_csv_pdf(path_dict["income_log_file_str"], INCOME_LOG_COLUMN_STR_LIST, SecStatementsError)["quarter"])
+    todo_dict_list = log_pdf[~log_pdf["quarter"].isin(done_str_set)].to_dict("records")
+    fetch_dict_list = todo_dict_list if apply_bool_in or len(todo_dict_list) < 3 else [todo_dict_list[0], todo_dict_list[-1]]
+    summary_dict.update({"quarter_published_int": len(log_pdf), "quarter_done_before_int": len(done_str_set), "quarter_read_int": 0, "quarter_left_int": len(todo_dict_list), "count_dict": {}})
+    for log_dict in fetch_dict_list:
+        quarter_str = log_dict["quarter"]
+        zip_file_str = f"{path_dict['download_str']}{log_dict['ingest_run_id']}/{quarter_str}.zip"
+        if not os.path.exists(zip_file_str):
+            raise SecStatementsError(f"The kept ZIP of {quarter_str} is not where the log says.")
+        with open(zip_file_str, "rb") as file:
+            zip_bytes = file.read()
+        # THE SAME FILE THE OTHER TABLES CAME FROM, OR NOTHING
+        if hashlib.sha256(zip_bytes).hexdigest() != log_dict["zip_sha256"]:
+            raise SecStatementsError(f"The kept ZIP of {quarter_str} is not the one in the log (SHA-256 differs).")
+        submission_pdf = read_text_csv_pdf(get_table_file_str(path_dict, "submissions", quarter_str), get_published_column_str_list("submissions"), SecStatementsError)
+        if str(len(submission_pdf)) != log_dict["submission_row_count"]:
+            raise SecStatementsError(f"The published submissions of {quarter_str} do not have the number of rows in the log.")
+        income_pdf, count_dict = get_income_tuple(zip_bytes, submission_pdf, run_id_str_in)
+        if apply_bool_in:
+            try:
+                write_csv_verified(income_pdf, get_table_file_str(path_dict, "income", quarter_str), get_published_column_str_list("income"))
+                append_log_rows(path_dict["income_log_file_str"], INCOME_LOG_COLUMN_STR_LIST, [{
+                    "quarter": quarter_str, "income_row_count": count_dict["income_int"], "dropped_line_count": count_dict["dropped_line_count_int"],
+                    "zip_sha256": log_dict["zip_sha256"], "ingest_run_id": run_id_str_in, "logged_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}])
+            except EodhdError as error:
+                raise SecStatementsError(str(error)) from None
+            summary_dict["quarter_left_int"] -= 1
+        summary_dict["quarter_read_int"] += 1
+        for name_str, count_int in count_dict.items():
+            summary_dict["count_dict"][name_str] = summary_dict["count_dict"].get(name_str, 0) + count_int
+        print(f"   {summary_dict['quarter_read_int']} of {len(fetch_dict_list)} quarters {'published' if apply_bool_in else 'checked'}", flush=True)
     return summary_dict

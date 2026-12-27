@@ -231,9 +231,11 @@ Uses the same `sec_user_agent` setting as the insider transactions.
 ```powershell
 .\venv-infra\Scripts\python.exe scripts\ingest\download_sec_statements.py            # dry run: the page, the oldest and the newest quarter, counts only
 .\venv-infra\Scripts\python.exe scripts\ingest\download_sec_statements.py --apply    # every missing quarter, oldest first
+.\venv-infra\Scripts\python.exe scripts\ingest\extract_sec_income.py                 # dry run: the oldest and the newest quarter without the income table
+.\venv-infra\Scripts\python.exe scripts\ingest\extract_sec_income.py --apply         # the income table of every quarter that lacks it, from the kept ZIPs
 ```
 
-The ZIPs are kept: up to about 120 MB each, about 4 GB together (estimated from sizes on SEC's page, 2026-12-26). They land in the quarantine, so the
+The second script needs no network. The ZIPs are kept: 5.7 GB together (2026-12-27). They land in the quarantine, so the
 nightly backup grows too. Stops, errors and reruns work as for the insider transactions. No scheduled task.
 
 ## SPY dividends (State Street, cross-checked against Yahoo Finance)

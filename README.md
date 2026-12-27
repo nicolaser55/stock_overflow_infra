@@ -97,8 +97,8 @@ and `--apply` ([`docs/RUNBOOK.md`](docs/RUNBOOK.md), "US stocks"). No IB Gateway
 **Insider transactions (SEC):** set `sec_user_agent` in `config\local.toml`, then `scripts\ingest\download_sec_insider.py` (dry run) and
 `--apply` ([`docs/RUNBOOK.md`](docs/RUNBOOK.md), "Insider transactions").
 
-**Company accounts (SEC):** same setting, then `scripts\ingest\download_sec_statements.py` (dry run) and `--apply`
-([`docs/RUNBOOK.md`](docs/RUNBOOK.md), "Company accounts").
+**Company accounts (SEC):** same setting, then `scripts\ingest\download_sec_statements.py` (dry run) and `--apply`, and after it
+`scripts\ingest\extract_sec_income.py` the same way ([`docs/RUNBOOK.md`](docs/RUNBOOK.md), "Company accounts").
 
 **SPY dividends:** `scripts\ingest\import_spy_dividends.py --ssga-download` (dry run; the workbook is fetched from State Street)
 and `--apply`, or `--ssga-file <xlsx>` for a workbook saved by hand ([`docs/RUNBOOK.md`](docs/RUNBOOK.md)).
