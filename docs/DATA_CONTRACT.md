@@ -3,7 +3,8 @@
 **Who reads it (2026-12-25):** the private version 2 repository reads this contract at version 6. `stock_overflow_workspace`, the reader named in most
 places below, is archived since 2026-12-16; its file names and commands are kept as history. The formats, columns and clocks still hold.
 
-**Contract version 9 (2026-12-27): version 8 plus a few US-listed funds from EODHD (`eodhd_funds/`), for the v2 research, which does not read them yet.
+**Contract version 10 (2026-12-28): version 9 plus the holdings reports of large managers and CUSIP-ticker pairs, both from SEC (`sec_13f/`), for the v2 research, which
+does not read them yet. Nothing of version 9 changed for a reader. Version 9 (2026-12-27): version 8 plus a few US-listed funds from EODHD (`eodhd_funds/`), for the v2 research, which does not read them yet.
 Nothing of version 8 changed for a reader. Version 8 (2026-12-27): version 7 plus the income table of the SEC reports (`sec_statements/income/`). Nothing of version 7 changed for a reader.
 Version 7 (2026-12-26): version 6 plus numbers from annual and quarterly reports (`sec_statements/`: 10-K and 10-Q from 2009), for the v2 research,
 which reads them since 2026-12-27. Nothing of version 6 changed for a reader. Version 6 (2026-12-23): version 5 plus SEC insider transactions (`sec_insider/`: Forms 3, 4 and 5 from 2006), for the v2 research.
@@ -64,6 +65,10 @@ read, as no merge step touches their files), or while `print_dates_before` is no
 ├── sec_statements/numbers/sec_numbers_YYYYqN.csv         a few lines of their statements (version 7)
 ├── sec_statements/income/sec_income_YYYYqN.csv           more lines of their income statements (version 8)
 ├── sec_statements_staging/              quarter_log.csv (the quarters published, with each ZIP's SHA-256), income_log.csv
+├── sec_13f/submissions/sec_submissions_<first day>_<last day>.csv   SEC Form 13F: one row per filing, one file per period (version 10)
+├── sec_13f/positions/sec_positions_<first day>_<last day>.csv       their share holdings, filings of up to 100 CUSIPs (version 10)
+├── sec_13f/cusips/sec_cusips_<first day>_<last day>.csv             CUSIP-ticker pairs, one file per half month (version 10)
+├── sec_13f_staging/                     period_log.csv (the periods published, with each ZIP's SHA-256)
 ├── sec_insider_staging/                 quarter_log.csv (the quarters published, with each ZIP's SHA-256)
 ├── eodhd_us_staging/                    backfill_log.csv, bulk_log.csv, state.json (the bulk start)
 ├── eodhd_us_backup_latest/              the symbols, splits and dividends files before their last change
@@ -407,3 +412,34 @@ listing, delisting or change appears as a row with its own time.
   than 0.1% of lines with the wrong number of fields, or total assets in fewer than half of the filings (from 100 filings on).
 - **Not seen:** a ZIP that SEC replaces after it was published here (it rebuilt all of them in December 2024).
 - **Checked against the real ZIPs** (2026-12-27): all 71 quarters from 2009q1 to 2026q3 passed the blocking checks, 329 lines dropped. `income` is not checked yet.
+
+## `sec_13f/`: holdings reports of large managers, and CUSIP-ticker pairs (version 10)
+
+**For the v2 research.** Reference reader: `tests/contract_reader.py`, `read_sec_table_like_research_pdf`.
+
+- **Sources:** SEC's Form 13F Data Sets (free), one ZIP a quarter from 2013 Q2 and one per three months since 2024, built by SEC from the XML forms, as filed. SEC's
+  fails-to-deliver files (free), two ZIPs a month, published here from 2013: of these only which ticker a CUSIP had, because 13F reports name no ticker.
+- **Collection:** `scripts/ingest/download_sec_13f.py --apply`, by hand. It adds the periods that are missing, of both sources.
+- **Files:** one CSV per table and period, named by the first and last day of the period, written once and never changed. A period counts as published once it has a
+  row in `sec_13f_staging/period_log.csv`. The ZIPs are kept as received under `_ingest/downloads/sec_13f/<run id>/`.
+- **Values** are text as SEC wrote them, without spaces at the ends. Dates alone are rewritten as `2013-06-30`; an unreadable report day is empty and counted.
+- **`available_ts` of a filing:** 06:00 New York on the calendar day after `filing_date`, `rule_based_backfill`. **It says when the filing was public on EDGAR, not when the ZIP
+  was.** A live strategy needs a faster feed.
+- **`available_ts` of a pair:** 06:00 New York on the 5th (first half) or 20th (second half) of the next month. SEC posts at about the month's end and the 15th, without a
+  promise, so this is an assumption.
+
+| Table | One row per | Columns besides `date`, `available_ts`, `first_seen_ts`, `vintage_kind`, `ingest_run_id` |
+|---|---|---|
+| `submissions` | `accession_number` | `filing_date`, `submissiontype` (`13F-HR`, `13F-NT` = a notice without holdings, `/A` = amendment), `cik`, `periodofreport`, `isamendment`, `amendmenttype`, `filingmanager_name`, `reporttype`, `tableentrytotal`, `tablevaluetotal`, `isconfidentialomitted`, and counted here: `holding_row_count`, `share_row_count`, `share_cusip_count`. Street addresses are left out |
+| `positions` | `accession_number`, `infotable_sk` | `nameofissuer`, `titleofclass`, `cusip`, `value`, `sshprnamt` (number of shares) |
+| `cusips` | `cusip`, `symbol` in one half month | `first_settlement_date`, `last_settlement_date`, `description`, `last_price` (`.` = none) |
+
+- **`positions` is not everything:** shares only (`SSHPRNAMTTYPE` = `SH`, no put or call), and only of filings with at most 100 different CUSIPs of such shares. The largest filers hold
+  thousands and would make the files many times larger. `share_cusip_count` says how many a filing had; everything is in the kept ZIP.
+- **`value` is in thousands of dollars until 2023-01-02 and in dollars from 2023-01-03 on** (by filing date). Filers make mistakes with it: a reader must check.
+- **One CUSIP can have several rows in a filing** (one per manager or kind of discretion): add them up.
+- **Amendments** (`13F-HR/A`) are filings of their own. A restatement repeats the whole report; "new holdings" only adds.
+- **A CUSIP is in `cusips` only if some trade in it failed to settle** that half month. A pair missing in one file is often in the next.
+- **Blocking checks:** a missing file or column, a filing or holding twice, a filing date missing or outside the period (with a week of slack before it), a settlement day more than a
+  week outside its half month, more than 0.1% of unreadable lines, or a page whose periods have a hole.
+- **Not checked against the real ZIPs yet** (2026-12-28).

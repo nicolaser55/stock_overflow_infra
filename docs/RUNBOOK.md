@@ -245,6 +245,18 @@ Uses the same `sec_user_agent` setting as the insider transactions.
 The second script needs no network. The ZIPs are kept: 5.7 GB together (2026-12-27). They land in the quarantine, so the
 nightly backup grows too. Stops, errors and reruns work as for the insider transactions. No scheduled task.
 
+## Holdings reports and CUSIP-ticker pairs (SEC Form 13F, fails to deliver)
+
+Uses the same `sec_user_agent` setting as the insider transactions.
+
+```powershell
+.\venv-infra\Scripts\python.exe scripts\ingest\download_sec_13f.py            # dry run: both pages, the oldest and the newest file of each, counts only
+.\venv-infra\Scripts\python.exe scripts\ingest\download_sec_13f.py --apply    # every missing period, oldest first
+```
+
+About 390 files and 3.5 GB of ZIPs at first (sizes from SEC's pages). They land in the quarantine, so the nightly backup grows too. Stops, errors and reruns work as for the
+insider transactions. No scheduled task.
+
 ## SPY dividends (State Street, cross-checked against Yahoo Finance)
 
 The scheduled task `SO ingest dividends` runs this weekly with `--ssga-download --apply`: the workbook is fetched from State Street's

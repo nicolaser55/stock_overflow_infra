@@ -38,8 +38,8 @@ def read_raw_folder_like_research_pdf(raw_path_str_in):
 def read_sec_table_like_research_pdf(raw_path_str_in, table_str_in):
     """
     Args:
-        raw_path_str_in (str): The sec_insider/ or sec_statements/ folder ending with "/"
-        table_str_in (str): "submissions", "owners" or "transactions"; "submissions", "numbers" or "income"
+        raw_path_str_in (str): The sec_insider/, sec_statements/ or sec_13f/ folder ending with "/"
+        table_str_in (str): "submissions", "owners" or "transactions"; "submissions", "numbers" or "income"; "submissions", "positions" or "cusips"
 
     Returns:
         pd.DataFrame: Every row of every quarter's file, oldest quarter first, every value text
