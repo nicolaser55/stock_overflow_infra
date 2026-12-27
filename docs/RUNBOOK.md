@@ -207,6 +207,13 @@ minutes. The backfill is done when the summary shows `symbol_left_int: 0`; EODHD
 `--apply` the next evening finishes it sooner. A run that stops (network, EODHD down) loses nothing: every symbol and session is logged only once
 written, and the next run goes on. `HTTP 401/402/403` means the token or the plan: check `store_eodhd_key.py --check` and the subscription.
 
+Funds are not in that download. Fetch them by name, by hand (3 calls a fund; a fund already there is skipped):
+
+```powershell
+.\venv-infra\Scripts\python.exe scripts\ingest\download_eodhd_funds.py --symbols SPY,QQQ           # dry run: counts only
+.\venv-infra\Scripts\python.exe scripts\ingest\download_eodhd_funds.py --symbols SPY,QQQ --apply
+```
+
 What is where: `store01_rawzone\eodhd_us\` (published, `DATA_CONTRACT.md` version 5), `eodhd_us_staging\` (`backfill_log.csv`,
 `bulk_log.csv`, `state.json` with the bulk start), `_ingest\downloads\eodhd_us\<run id>\` (every answer as received, with `SHA256SUMS.txt`).
 

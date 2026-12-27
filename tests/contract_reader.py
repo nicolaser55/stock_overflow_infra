@@ -72,6 +72,19 @@ def read_eodhd_bars_like_research_pdf(raw_path_str_in):
     assert bar_pdf.empty or not bar_pdf.duplicated(["symbol", "session_date"]).any(), "a session is in two bar files"
     return bar_pdf.sort_values(["symbol", "session_date"]).reset_index(drop=True) if not bar_pdf.empty else bar_pdf
 
+# FUNCTION: READ THE EODHD FUNDS THE WAY THE v2 RESEARCH WILL (CONTRACT VERSION 9)
+def read_eodhd_funds_like_research_pdf(raw_path_str_in, table_str_in):
+    """
+    Args:
+        raw_path_str_in (str): The eodhd_funds/ folder ending with "/"
+        table_str_in (str): "bars", "splits" or "dividends"
+
+    Returns:
+        pd.DataFrame: Every row of every fund's file, funds in alphabetical order, every value text
+    """
+    entry_list = sorted((entry for entry in os.scandir(f"{raw_path_str_in}{table_str_in}/") if entry.is_file() and entry.name.endswith(".csv")), key=lambda entry: entry.name)
+    return pd.concat([pd.read_csv(entry.path, dtype=str, keep_default_na=False) for entry in entry_list], ignore_index=True)
+
 # FUNCTION: READ A NEWS FOLDER THE WAY THE RESEARCH WILL (CONTRACT VERSION 4; THE RESEARCH DOES NOT READ NEWS YET)
 def read_news_folder_like_research_pdf(folder_path_str_in):
     """

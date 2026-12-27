@@ -3,7 +3,8 @@
 **Who reads it (2026-12-25):** the private version 2 repository reads this contract at version 6. `stock_overflow_workspace`, the reader named in most
 places below, is archived since 2026-12-16; its file names and commands are kept as history. The formats, columns and clocks still hold.
 
-**Contract version 8 (2026-12-27): version 7 plus the income table of the SEC reports (`sec_statements/income/`). Nothing of version 7 changed for a reader.
+**Contract version 9 (2026-12-27): version 8 plus a few US-listed funds from EODHD (`eodhd_funds/`), for the v2 research, which does not read them yet.
+Nothing of version 8 changed for a reader. Version 8 (2026-12-27): version 7 plus the income table of the SEC reports (`sec_statements/income/`). Nothing of version 7 changed for a reader.
 Version 7 (2026-12-26): version 6 plus numbers from annual and quarterly reports (`sec_statements/`: 10-K and 10-Q from 2009), for the v2 research,
 which reads them since 2026-12-27. Nothing of version 6 changed for a reader. Version 6 (2026-12-23): version 5 plus SEC insider transactions (`sec_insider/`: Forms 3, 4 and 5 from 2006), for the v2 research.
 Nothing of version 5 changed for a reader. Version 5 (2026-12-16): version 4 plus EODHD US stocks (`eodhd_us/`: symbol lists, daily bars, splits, dividends of every US
@@ -54,6 +55,8 @@ read, as no merge step touches their files), or while `print_dates_before` is no
 ├── eodhd_us/bars_daily/eodhd_bars_YYYYMMDD.csv     one file per session from the bulk start on, every symbol (version 5)
 ├── eodhd_us/splits/eodhd_us_splits.csv             splits (version 5)
 ├── eodhd_us/dividends/eodhd_us_dividends.csv       dividends (version 5)
+├── eodhd_funds/{bars,splits,dividends}/eodhd_<table>_<SYMBOL>.csv   US-listed funds fetched by hand, one file per fund (version 9)
+├── eodhd_funds_staging/fund_log.csv     the funds published, with name, ISIN and counts
 ├── sec_insider/submissions/sec_submissions_YYYYqN.csv    SEC Forms 3, 4, 5: one row per filing, one file per quarter (version 6)
 ├── sec_insider/owners/sec_owners_YYYYqN.csv              their reporting owners (version 6)
 ├── sec_insider/transactions/sec_transactions_YYYYqN.csv  their transactions in the stock itself (version 6)
@@ -324,6 +327,18 @@ listing, delisting or change appears as a row with its own time.
   `revision` row; the earlier row stays. A consumer takes, for each key, the latest row with `available_ts` at or before its decision time.
   Other dividend fields are not compared. Rows whose ex-date or amount cannot be read are dropped and counted.
 - Splits and dividends come from the backfill (each symbol's whole history) and from each bulk session.
+
+## `eodhd_funds/`: named US-listed funds from EODHD (version 9)
+
+**For the v2 research.** `eodhd_us/` holds common stocks only. Reference reader: `tests/contract_reader.py`, `read_eodhd_funds_like_research_pdf`.
+
+- **Collection:** `scripts/ingest/download_eodhd_funds.py --symbols <codes> --apply`, by hand. Each code must be in EODHD's list of US funds (type `etf`).
+- **Files:** one CSV per fund in `bars/`, `splits/` and `dividends/`, written once and never changed. A fund counts as published once it has a row in
+  `eodhd_funds_staging/fund_log.csv`. There is no daily follow-up: the bars end at the last settled session of the run. A file without rows means EODHD lists none.
+- **Columns, text and clocks** are those of `eodhd_us/` (above): bars `rule_based_backfill`, splits and dividends `first_seen`. Volume is adjusted for splits the same way.
+- **Blocking checks:** a fund not in the list, an answer that is not a list, no settled bar, an unreadable or double session, a split or dividend without a readable date
+  or amount. Sessions without a bar and odd prices are counted, not rejected.
+- **Not checked on real answers yet** (tests use made-up ones).
 
 ## `sec_insider/`: SEC insider transactions, Forms 3, 4 and 5 (version 6)
 
