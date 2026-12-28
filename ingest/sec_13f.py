@@ -282,6 +282,8 @@ def get_fails_tuple(zip_bytes_in, period_str_in):
     except UnicodeDecodeError:
         # A NAME WITH AN ACCENT IN THE WINDOWS CHARACTER SET
         text_str = file_bytes.decode("cp1252", errors="replace")
+    # A ZERO BYTE IN A NAME IS NO CHARACTER, AND A CSV WITH ONE DOES NOT READ BACK
+    zero_byte_int, text_str = text_str.count("\0"), text_str.replace("\0", "")
     line_str_list = [line_str for line_str in text_str.replace("\r\n", "\n").split("\n") if line_str.strip()]
     header_str_list = [field_str.strip().lower() for field_str in line_str_list[0].split("|")] if line_str_list else []
     if len(header_str_list) != len(FAILS_COLUMN_STR_LIST) or any(header_str_list[position_int] != name_str for position_int, name_str in FAILS_HEADER_CHECK_DICT.items()):
@@ -304,7 +306,7 @@ def get_fails_tuple(zip_bytes_in, period_str_in):
     pair_pdf = group.agg(first_settlement_date=("day", "first"), last_settlement_date=("day", "last"), description=("description", "last"), last_price=("last_price", "last")).reset_index()
     next_month_ts = pd.to_datetime(last_str, format="%Y%m%d").to_period("M").end_time.normalize()
     pair_pdf["available_ts"] = get_clock_series(pd.Series([str(next_month_ts.date())]), config.SESSION_DOWNLOADABLE_TIME_STR, 5 if last_str.endswith("15") else 20).iloc[0]
-    return {"cusips": pair_pdf}, {"dropped_line_count_int": dropped_int, "fail_int": len(fail_pdf), "fail_without_cusip_or_ticker_int": without_int,
+    return {"cusips": pair_pdf}, {"dropped_line_count_int": dropped_int, "zero_byte_int": zero_byte_int, "fail_int": len(fail_pdf), "fail_without_cusip_or_ticker_int": without_int,
                                   "pair_with_several_tickers_int": int(pair_pdf["cusip"].duplicated(keep=False).sum())}
 
 # DEFINE THE TWO SOURCES

@@ -422,7 +422,8 @@ listing, delisting or change appears as a row with its own time.
 - **Collection:** `scripts/ingest/download_sec_13f.py --apply`, by hand. It adds the periods that are missing, of both sources.
 - **Files:** one CSV per table and period, named by the first and last day of the period, written once and never changed. A period counts as published once it has a
   row in `sec_13f_staging/period_log.csv`. The ZIPs are kept as received under `_ingest/downloads/sec_13f/<run id>/`.
-- **Values** are text as SEC wrote them, without spaces at the ends. Dates alone are rewritten as `2013-06-30`; an unreadable report day is empty and counted.
+- **Values** are text as SEC wrote them, without spaces at the ends. Dates alone are rewritten as `2013-06-30`; an unreadable report day is empty and counted. Zero bytes in a
+  fails-to-deliver file are taken out and counted, because a CSV with one does not read back.
 - **`available_ts` of a filing:** 06:00 New York on the calendar day after `filing_date`, `rule_based_backfill`. **It says when the filing was public on EDGAR, not when the ZIP
   was.** A live strategy needs a faster feed.
 - **`available_ts` of a pair:** 06:00 New York on the 5th (first half) or 20th (second half) of the next month. SEC posts at about the month's end and the 15th, without a

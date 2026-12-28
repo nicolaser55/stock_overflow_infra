@@ -174,6 +174,9 @@ def test_checks():
     expect_error(build([good_dict], [holding_str, "half a line"]), "number of fields")
     fails = lambda *argument_tuple: lambda: sec_13f.get_fails_tuple(get_fails_bytes(*argument_tuple), "20130101_20130115")
     good_str = "20130102|037833100|AAPL|10|APPLE INC|500.00"
+    # A ZERO BYTE IN A NAME IS TAKEN OUT AND COUNTED, AND THE FILE READS BACK
+    table_dict, count_dict = sec_13f.get_fails_tuple(get_fails_bytes(["20130102|037833100|AAPL|10|APPLE\0 INC|500.00"]), "20130101_20130115")
+    assert table_dict["cusips"]["description"].tolist() == ["APPLE INC"] and count_dict["zero_byte_int"] == 1
     expect_error(fails([good_str], "A|B"), "another header")
     expect_error(fails([good_str, "half a line"]), "cannot be read")
     expect_error(fails([good_str.replace("201301", "201303")]), "outside its half month")
